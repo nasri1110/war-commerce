@@ -26,7 +26,11 @@ class PaymentService
             : $this->mockGateway;
     }
 
-    public function createForOrder(Order $order, PaymentMethod $method, ?string $bankCode = null): Payment
+    /**
+     * Create the payment record only. No external gateway call happens here,
+     * so this is safe to run inside the checkout DB transaction.
+     */
+    public function createPendingForOrder(Order $order, PaymentMethod $method, ?string $bankCode = null): Payment
     {
         if ($method === PaymentMethod::Cod) {
             return Payment::create([
@@ -39,10 +43,29 @@ class PaymentService
             ]);
         }
 
-        $instruction = $this->gateway()->charge($order, $method, $bankCode);
-
         return Payment::create([
             'order_id' => $order->id,
+            'gateway' => config('wardrop.payment_driver', 'mock'),
+            'external_id' => null,
+            'payment_type' => $method->value,
+            'bank_code' => $bankCode,
+            'amount' => $order->total_amount,
+            'status' => PaymentStatus::Pending,
+            'expires_at' => $order->expires_at,
+        ]);
+    }
+
+    /**
+     * Ask the gateway for payment instructions and store them on the pending
+     * payment record. Must run AFTER the checkout transaction commits so row
+     * locks are never held during the external HTTP call.
+     */
+    public function chargePendingPayment(Order $order, PaymentMethod $method, ?string $bankCode = null): Payment
+    {
+        $instruction = $this->gateway()->charge($order, $method, $bankCode);
+
+        $payment = $order->payment()->firstOrFail();
+        $payment->update([
             'gateway' => $instruction['gateway'],
             'external_id' => $instruction['external_id'],
             'payment_type' => $instruction['payment_type'],
@@ -50,11 +73,21 @@ class PaymentService
             'va_number' => $instruction['va_number'],
             'qris_string' => $instruction['qris_string'],
             'qris_url' => $instruction['qris_url'],
-            'amount' => $order->total_amount,
-            'status' => PaymentStatus::Pending,
             'raw_webhook_payload' => $instruction['raw_payload'],
-            'expires_at' => $order->expires_at,
         ]);
+
+        return $payment->fresh();
+    }
+
+    public function createForOrder(Order $order, PaymentMethod $method, ?string $bankCode = null): Payment
+    {
+        $payment = $this->createPendingForOrder($order, $method, $bankCode);
+
+        if ($method === PaymentMethod::Cod) {
+            return $payment;
+        }
+
+        return $this->chargePendingPayment($order, $method, $bankCode);
     }
 
     public function handleMidtransWebhook(array $payload, bool $verifySignature = true): Order
@@ -72,6 +105,8 @@ class PaymentService
         $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
 
         if (in_array($transactionStatus, ['settlement', 'capture'], true) && $fraudStatus === 'accept') {
+            $this->assertWebhookAmountMatches($order, $payload);
+
             return $this->markAsPaid($order->id, $payload);
         }
 
@@ -84,6 +119,24 @@ class PaymentService
         }
 
         return $order->fresh(['items', 'payment']);
+    }
+
+    /**
+     * A settlement webhook must pay exactly the order total. Anything else is
+     * rejected so a tampered or mismatched notification can never mark an
+     * order as paid.
+     */
+    private function assertWebhookAmountMatches(Order $order, array $payload): void
+    {
+        $grossAmount = $payload['gross_amount'] ?? null;
+
+        if ($grossAmount === null || ! is_numeric($grossAmount)) {
+            throw new ApiException('Nominal pembayaran tidak ditemukan pada notifikasi.', 'AMOUNT_MISSING', 422);
+        }
+
+        if ((int) round((float) $grossAmount) !== (int) $order->total_amount) {
+            throw new ApiException('Nominal pembayaran tidak sesuai dengan total pesanan.', 'AMOUNT_MISMATCH', 422);
+        }
     }
 
     public function markAsPaid(int $orderId, ?array $webhookPayload = null): Order

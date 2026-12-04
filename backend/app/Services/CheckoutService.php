@@ -28,6 +28,7 @@ class CheckoutService
         private readonly ShippingService $shipping,
         private readonly WarStockService $warStock,
         private readonly PaymentService $paymentService,
+        private readonly OrderExpirationService $expirationService,
     ) {}
 
     public function checkout(
@@ -280,11 +281,27 @@ class CheckoutService
                 // Clear checked-out cart items
                 CartItem::query()->whereIn('id', $cartItems->pluck('id'))->delete();
 
-                // Initiate payment record / external PG charge inside transaction so failures rollback cleanly
-                $this->paymentService->createForOrder($order, $paymentMethod, $bankCode);
+                // Create the pending payment record only. The external gateway
+                // charge runs after this transaction commits (see below) so row
+                // locks are never held during an HTTP call to the gateway.
+                $this->paymentService->createPendingForOrder($order, $paymentMethod, $bankCode);
 
                 return $order->load(['items', 'payment', 'warEvent']);
             });
+
+            if ($paymentMethod !== PaymentMethod::Cod) {
+                try {
+                    $this->paymentService->chargePendingPayment($order, $paymentMethod, $bankCode);
+                    $order->load('payment');
+                } catch (Throwable $e) {
+                    // Gateway charge failed after commit: cancel the order and
+                    // restore stock so nothing is left half-reserved.
+                    $this->expirationService->releaseOrder($order->id, OrderStatus::Cancelled);
+                    $reservedRedisItems = [];
+
+                    throw $e;
+                }
+            }
 
             if ($order->expires_at !== null) {
                 ExpireUnpaidOrderJob::dispatch($order->id)->delay($order->expires_at);

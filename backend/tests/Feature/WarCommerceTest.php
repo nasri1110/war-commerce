@@ -3,13 +3,17 @@
 namespace Tests\Feature;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\UserRole;
 use App\Enums\WarEventStatus;
+use App\Exceptions\ApiException;
 use App\Mail\OtpMail;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\WarEvent;
 use App\Services\OrderExpirationService;
+use App\Services\Payment\MockPaymentGateway;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -261,6 +265,151 @@ class WarCommerceTest extends TestCase
         $this->actingAs($buyer)->postJson('/api/v1/orders/WAR-000000/simulate-pay')
             ->assertStatus(403)
             ->assertJsonPath('error_code', 'SIMULATION_DISABLED');
+    }
+
+    public function test_webhook_settlement_requires_exact_amount_and_is_idempotent(): void
+    {
+        $buyer = User::factory()->create();
+        $address = $this->createAddress($buyer);
+
+        $product = Product::create(['name' => 'Hoodie', 'slug' => 'hoodie-wh', 'is_active' => true]);
+        $variant = $product->variants()->create([
+            'sku' => 'HD-WH', 'name' => 'Size L', 'price' => 200000,
+            'weight_gram' => 600, 'stock_regular' => 10, 'is_active' => true,
+        ]);
+
+        $this->actingAs($buyer)->postJson('/api/v1/cart/items', [
+            'product_variant_id' => $variant->id, 'qty' => 1,
+        ])->assertStatus(201);
+
+        $checkoutRes = $this->actingAs($buyer)->postJson('/api/v1/checkout', [
+            'address_id' => $address->id,
+            'payment_method' => 'qris',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ]);
+        $checkoutRes->assertStatus(201);
+        $orderNumber = $checkoutRes->json('data.order_number');
+        $total = (int) $checkoutRes->json('data.total_amount');
+
+        // Wrong amount must be rejected and the order stays unpaid
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderNumber,
+            'transaction_status' => 'settlement',
+            'fraud_status' => 'accept',
+            'gross_amount' => (string) ($total - 1000),
+        ])->assertStatus(422)->assertJsonPath('error_code', 'AMOUNT_MISMATCH');
+        $this->assertSame(OrderStatus::PendingPayment, Order::query()->where('order_number', $orderNumber)->firstOrFail()->status);
+
+        // Missing amount must be rejected too
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderNumber,
+            'transaction_status' => 'settlement',
+            'fraud_status' => 'accept',
+        ])->assertStatus(422)->assertJsonPath('error_code', 'AMOUNT_MISSING');
+
+        // Exact amount settles the order; a duplicate webhook stays paid (idempotent)
+        $payload = [
+            'order_id' => $orderNumber,
+            'transaction_status' => 'settlement',
+            'fraud_status' => 'accept',
+            'gross_amount' => number_format($total, 2, '.', ''),
+        ];
+        $this->postJson('/api/v1/webhooks/midtrans', $payload)
+            ->assertStatus(200)->assertJsonPath('data.status', OrderStatus::Paid->value);
+        $this->postJson('/api/v1/webhooks/midtrans', $payload)
+            ->assertStatus(200)->assertJsonPath('data.status', OrderStatus::Paid->value);
+    }
+
+    public function test_war_stock_never_oversells_when_many_buyers_compete(): void
+    {
+        $product = Product::create(['name' => 'Drop Shoes', 'slug' => 'drop-shoes', 'is_active' => true]);
+        $variant = $product->variants()->create([
+            'sku' => 'DS-42', 'name' => 'Size 42', 'price' => 500000,
+            'weight_gram' => 800, 'stock_regular' => 50, 'is_active' => true,
+        ]);
+
+        $warEvent = WarEvent::create([
+            'title' => 'Contention Drop', 'slug' => 'contention-drop',
+            'start_at' => now()->subMinutes(5), 'end_at' => now()->addHour(),
+            'allow_cod' => false, 'payment_timeout_minutes' => 15,
+            'status' => WarEventStatus::Active,
+        ]);
+        $warItem = $warEvent->items()->create([
+            'product_variant_id' => $variant->id,
+            'war_price' => 250000, 'allocated_stock' => 3,
+            'remaining_stock' => 3, 'max_qty_per_user' => 1,
+        ]);
+
+        $succeeded = 0;
+        $rejected = 0;
+        for ($i = 0; $i < 10; $i++) {
+            $buyer = User::factory()->create();
+            $address = $this->createAddress($buyer);
+
+            $addRes = $this->actingAs($buyer)->postJson('/api/v1/cart/items', [
+                'product_variant_id' => $variant->id,
+                'war_event_item_id' => $warItem->id,
+                'qty' => 1,
+            ]);
+            if ($addRes->status() !== 201) {
+                $rejected++;
+                continue;
+            }
+
+            $res = $this->actingAs($buyer)->postJson('/api/v1/checkout', [
+                'address_id' => $address->id,
+                'payment_method' => 'qris',
+                'courier_code' => 'jne',
+                'courier_service' => 'REG',
+            ]);
+            if ($res->status() === 201) {
+                $succeeded++;
+            } else {
+                $rejected++;
+            }
+        }
+
+        $this->assertSame(3, $succeeded);
+        $this->assertSame(7, $rejected);
+        $this->assertSame(0, $warItem->fresh()->remaining_stock);
+        $this->assertSame(3, Order::query()->where('war_event_id', $warEvent->id)->count());
+    }
+
+    public function test_gateway_charge_failure_after_commit_restores_stock_and_cancels_order(): void
+    {
+        $this->app->instance(MockPaymentGateway::class, new class extends MockPaymentGateway
+        {
+            public function charge(Order $order, PaymentMethod $method, ?string $bankCode = null): array
+            {
+                throw new ApiException('Gateway down.', 'PAYMENT_GATEWAY_FAILED', 502);
+            }
+        });
+
+        $buyer = User::factory()->create();
+        $address = $this->createAddress($buyer);
+
+        $product = Product::create(['name' => 'Hoodie', 'slug' => 'hoodie-fail', 'is_active' => true]);
+        $variant = $product->variants()->create([
+            'sku' => 'HD-FAIL', 'name' => 'Size L', 'price' => 200000,
+            'weight_gram' => 600, 'stock_regular' => 10, 'is_active' => true,
+        ]);
+
+        $this->actingAs($buyer)->postJson('/api/v1/cart/items', [
+            'product_variant_id' => $variant->id, 'qty' => 2,
+        ])->assertStatus(201);
+
+        $this->actingAs($buyer)->postJson('/api/v1/checkout', [
+            'address_id' => $address->id,
+            'payment_method' => 'qris',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ])->assertStatus(502);
+
+        // Stock is fully restored and the half-created order is cancelled
+        $this->assertSame(10, $variant->fresh()->stock_regular);
+        $order = Order::query()->where('user_id', $buyer->id)->firstOrFail();
+        $this->assertSame(OrderStatus::Cancelled, $order->status);
     }
 
     private function createAddress(User $user)
