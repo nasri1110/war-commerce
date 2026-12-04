@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Minus, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
@@ -118,18 +118,20 @@ export default function CartPage() {
                       type="button"
                       disabled={busyId === item.id || item.qty <= 1}
                       onClick={() => updateQty(item.id, item.qty - 1)}
-                      className="px-2 text-xs font-bold text-neutral-700 disabled:opacity-30"
+                      className="px-1.5 text-neutral-700 disabled:opacity-30"
+                      aria-label="Kurangi jumlah"
                     >
-                      −
+                      <Minus className="h-3.5 w-3.5" />
                     </button>
                     <span className="min-w-6 text-center text-xs font-semibold tabular-nums">{item.qty}</span>
                     <button
                       type="button"
                       disabled={busyId === item.id}
                       onClick={() => updateQty(item.id, item.qty + 1)}
-                      className="px-2 text-xs font-bold text-neutral-700 disabled:opacity-30"
+                      className="px-1.5 text-neutral-700 disabled:opacity-30"
+                      aria-label="Tambah jumlah"
                     >
-                      +
+                      <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
 

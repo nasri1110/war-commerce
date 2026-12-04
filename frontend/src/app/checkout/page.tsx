@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, Truck } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
@@ -177,13 +178,16 @@ export default function CheckoutPage() {
           {/* 1. Alamat */}
           <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">1. Alamat Pengiriman</h2>
+              <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">
+                <MapPin className="h-4 w-4" /> 1. Alamat Pengiriman
+              </h2>
               <button
                 type="button"
                 onClick={() => setShowNewAddress((s) => !s)}
-                className="text-xs font-medium text-neutral-700 underline hover:text-neutral-950"
+                className="inline-flex items-center gap-1 text-xs font-medium text-neutral-700 underline hover:text-neutral-950"
               >
-                {showNewAddress ? 'Batal' : '+ Tambah Alamat'}
+                {!showNewAddress && <Plus className="h-3.5 w-3.5" />}
+                {showNewAddress ? 'Batal' : 'Tambah Alamat'}
               </button>
             </div>
 
@@ -203,7 +207,9 @@ export default function CheckoutPage() {
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">{addr.label}</span>
                       {selectedAddressId === addr.id && (
-                        <span className="text-[10px] font-semibold uppercase text-neutral-950">Dipilih</span>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase text-neutral-950">
+                          <Check className="h-3 w-3" /> Dipilih
+                        </span>
                       )}
                     </div>
                     <div className="mt-1 text-sm font-semibold text-neutral-950">{addr.recipient_name}</div>
@@ -286,7 +292,9 @@ export default function CheckoutPage() {
 
           {/* 2. Kurir */}
           <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">2. Kurir Pengiriman</h2>
+            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">
+              <Truck className="h-4 w-4" /> 2. Kurir Pengiriman
+            </h2>
             <div className="grid gap-2.5 sm:grid-cols-2">
               {shippingOptions.map((opt) => {
                 const active =
@@ -316,7 +324,9 @@ export default function CheckoutPage() {
 
           {/* 3. Metode Bayar */}
           <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-4">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">3. Metode Pembayaran</h2>
+            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">
+              <CreditCard className="h-4 w-4" /> 3. Metode Pembayaran
+            </h2>
             <div className="grid gap-3 sm:grid-cols-3">
               <button
                 type="button"
@@ -325,7 +335,8 @@ export default function CheckoutPage() {
                   paymentMethod === 'qris' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
                 }`}
               >
-                <div className="text-sm font-semibold text-neutral-950">QRIS Instant</div>
+                <QrCode className="h-5 w-5 text-neutral-950" />
+                <div className="mt-2 text-sm font-semibold text-neutral-950">QRIS Instant</div>
                 <div className="mt-1 text-xs text-neutral-500">Scan e-wallet / m-banking</div>
               </button>
 
@@ -336,7 +347,8 @@ export default function CheckoutPage() {
                   paymentMethod === 'va' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
                 }`}
               >
-                <div className="text-sm font-semibold text-neutral-950">Virtual Account</div>
+                <Landmark className="h-5 w-5 text-neutral-950" />
+                <div className="mt-2 text-sm font-semibold text-neutral-950">Virtual Account</div>
                 <div className="mt-1 text-xs text-neutral-500">BCA, BNI, BRI, Mandiri, Permata</div>
               </button>
 
@@ -348,7 +360,8 @@ export default function CheckoutPage() {
                   paymentMethod === 'cod' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
                 }`}
               >
-                <div className="text-sm font-semibold text-neutral-950">Bayar di Tempat (COD)</div>
+                <Banknote className="h-5 w-5 text-neutral-950" />
+                <div className="mt-2 text-sm font-semibold text-neutral-950">Bayar di Tempat (COD)</div>
                 <div className="mt-1 text-xs text-neutral-500">
                   {codDisabledReason ? codDisabledReason : 'Bayar tunai ke kurir'}
                 </div>

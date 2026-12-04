@@ -2,6 +2,7 @@
 
 import { use, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ShoppingBag } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
@@ -117,9 +118,9 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
             type="button"
             disabled={!activeVariant || activeVariant.stock_regular <= 0}
             onClick={handleAddToCart}
-            className="w-full rounded bg-neutral-950 py-3.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-40"
+            className="inline-flex w-full items-center justify-center gap-2 rounded bg-neutral-950 py-3.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-40"
           >
-            Tambahkan ke Tas Belanja
+            <ShoppingBag className="h-4 w-4" /> Tambahkan ke Tas Belanja
           </button>
         </div>
       </div>

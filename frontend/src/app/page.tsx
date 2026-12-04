@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Plus, Zap } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
@@ -217,16 +217,17 @@ export default function HomePage() {
                       type="button"
                       disabled={soldOut || busyItemId === item.id}
                       onClick={() => handleWarAction(item, false)}
-                      className="rounded border border-neutral-300 bg-white px-3 py-2.5 text-xs font-medium text-neutral-900 hover:border-neutral-950 disabled:opacity-40 transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 rounded border border-neutral-300 bg-white px-3 py-2.5 text-xs font-medium text-neutral-900 hover:border-neutral-950 disabled:opacity-40 transition-colors"
                     >
-                      + Tas
+                      <Plus className="h-3.5 w-3.5" /> Tas
                     </button>
                     <button
                       type="button"
                       disabled={soldOut || busyItemId === item.id}
                       onClick={() => handleWarAction(item, true)}
-                      className="rounded bg-neutral-950 px-3 py-2.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40 transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 rounded bg-neutral-950 px-3 py-2.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40 transition-colors"
                     >
+                      {!soldOut && <Zap className="h-3.5 w-3.5" />}
                       {soldOut ? 'Habis' : 'Beli Langsung'}
                     </button>
                   </div>
@@ -327,9 +328,9 @@ export default function HomePage() {
                       type="button"
                       disabled={totalStock <= 0}
                       onClick={() => handleAddRegular(product)}
-                      className="rounded bg-neutral-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
+                      className="inline-flex items-center justify-center gap-1.5 rounded bg-neutral-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                     >
-                      + Tas
+                      <Plus className="h-3.5 w-3.5" /> Tas
                     </button>
                   </div>
                 </div>
