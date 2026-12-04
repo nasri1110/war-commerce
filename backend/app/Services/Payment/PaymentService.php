@@ -76,11 +76,11 @@ class PaymentService
         }
 
         if ($transactionStatus === 'expire') {
-            return $this->expirationService->releaseOrder($order->id, OrderStatus::Expired, $payload) ?? $order;
+            return $this->expirationService->releaseOrder($order->id, OrderStatus::Expired, $payload, force: true) ?? $order;
         }
 
         if (in_array($transactionStatus, ['cancel', 'deny'], true)) {
-            return $this->expirationService->releaseOrder($order->id, OrderStatus::Cancelled, $payload) ?? $order;
+            return $this->expirationService->releaseOrder($order->id, OrderStatus::Cancelled, $payload, force: true) ?? $order;
         }
 
         return $order->fresh(['items', 'payment']);

@@ -170,7 +170,7 @@ services:
       target: dev
     container_name: wardrop-frontend
     restart: unless-stopped
-    command: sh -c "npm install && npm run dev"
+    command: sh -c "if [ ! -d node_modules/qrcode.react ]; then npm install; fi && npm run dev"
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     working_dir: /app

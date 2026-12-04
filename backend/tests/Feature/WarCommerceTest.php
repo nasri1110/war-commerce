@@ -159,10 +159,11 @@ class WarCommerceTest extends TestCase
             'qty' => 1,
         ])->assertStatus(409);
 
-        // Simulate unpaid expiration -> stock returns to 1
+        // Simulate time passing past 15-min payment deadline -> stock returns to 1
         $orderId = (int) $checkoutRes->json('data.id');
         $this->travel(16)->minutes();
         app(OrderExpirationService::class)->releaseOrder($orderId, OrderStatus::Expired);
+        $this->travelBack();
         $this->assertSame(1, $warItem->fresh()->remaining_stock);
 
         // Buyer 2 checks out via Bank VA

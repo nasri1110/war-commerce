@@ -16,11 +16,15 @@ class OrderExpirationService
     /**
      * Transition an unpaid/cancellable order and atomically restore reserved stock.
      */
-    public function releaseOrder(int $orderId, OrderStatus $targetStatus = OrderStatus::Expired, ?array $webhookPayload = null): ?Order
-    {
+    public function releaseOrder(
+        int $orderId,
+        OrderStatus $targetStatus = OrderStatus::Expired,
+        ?array $webhookPayload = null,
+        bool $force = false,
+    ): ?Order {
         $releasedWarItems = [];
 
-        $order = DB::transaction(function () use ($orderId, $targetStatus, $webhookPayload, &$releasedWarItems): ?Order {
+        $order = DB::transaction(function () use ($orderId, $targetStatus, $webhookPayload, $force, &$releasedWarItems): ?Order {
             /** @var Order|null $lockedOrder */
             $lockedOrder = Order::query()
                 ->with(['items', 'payment'])
@@ -36,16 +40,15 @@ class OrderExpirationService
                 return $lockedOrder;
             }
 
-            if ($targetStatus === OrderStatus::Expired && $lockedOrder->status !== OrderStatus::PendingPayment) {
-                return $lockedOrder;
-            }
+            if ($targetStatus === OrderStatus::Expired) {
+                if ($lockedOrder->status !== OrderStatus::PendingPayment) {
+                    return $lockedOrder;
+                }
 
-            // Never expire an order before its payment deadline, even if the
-            // delayed job runs early (e.g. sync queue or a manual dispatch).
-            if ($targetStatus === OrderStatus::Expired
-                && $lockedOrder->expires_at !== null
-                && $lockedOrder->expires_at->isFuture()) {
-                return $lockedOrder;
+                // Never expire an order before its payment deadline unless forced by an explicit gateway webhook.
+                if (! $force && $lockedOrder->expires_at !== null && $lockedOrder->expires_at->isFuture()) {
+                    return $lockedOrder;
+                }
             }
 
             foreach ($lockedOrder->items as $item) {
