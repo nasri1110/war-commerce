@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
+import Image from 'next/image';
 import { QRCodeSVG } from 'qrcode.react';
 import { Copy, RefreshCw } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -65,7 +66,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-neutral-200 bg-white p-6">
         <div>
           <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-neutral-500">Nomor Pesanan</p>
-          <h1 className="font-mono text-xl sm:text-2xl font-bold break-all text-neutral-950">{order.order_number}</h1>
+          <h1 className="font-mono text-2xl font-bold text-neutral-950">{order.order_number}</h1>
           <p className="mt-1 text-xs text-neutral-500">Dibuat pada {formatDateTimeID(order.created_at)}</p>
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
@@ -100,7 +101,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
             <div className="flex flex-col items-center gap-4 rounded border border-neutral-200 bg-stone-50 p-6 text-center">
               <div className="rounded border border-neutral-200 bg-white p-4">
                 {order.payment.qris_url ? (
-                  <img src={order.payment.qris_url} alt="QRIS Payment" className="h-48 w-48" />
+                  <Image src={order.payment.qris_url} alt="QRIS Payment" width={192} height={192} unoptimized />
                 ) : (
                   <QRCodeSVG value={order.payment.qris_string || order.order_number} size={192} />
                 )}
@@ -118,7 +119,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
                 Virtual Account {(order.payment.bank_code || '').toUpperCase()}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono text-lg sm:text-2xl font-bold tracking-wider break-all text-neutral-950">
+                <span className="font-mono text-2xl font-bold tracking-wider text-neutral-950">
                   {order.payment.va_number}
                 </span>
                 {order.payment.va_number && (

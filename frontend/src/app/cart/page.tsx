@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useState } from 'react';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -88,9 +89,9 @@ export default function CartPage() {
                 className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex items-center gap-4">
-                  <div className="h-16 w-16 shrink-0 overflow-hidden rounded bg-neutral-100">
+                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded bg-neutral-100">
                     {item.product.thumbnail_url && (
-                      <img src={item.product.thumbnail_url} alt={item.product.name} className="h-full w-full object-cover" />
+                      <Image src={item.product.thumbnail_url} alt={item.product.name} fill sizes="64px" className="object-cover" />
                     )}
                   </div>
                   <div>

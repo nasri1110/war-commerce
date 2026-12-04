@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Services\OrderExpirationService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class PaymentService
 {
@@ -92,14 +93,22 @@ class PaymentService
 
     public function handleMidtransWebhook(array $payload, bool $verifySignature = true): Order
     {
+        $orderNumber = (string) ($payload['order_id'] ?? '');
+        $transactionStatus = strtolower((string) ($payload['transaction_status'] ?? ''));
+
+        Log::info('Midtrans webhook received.', [
+            'order_id' => $orderNumber,
+            'transaction_status' => $transactionStatus,
+            'payment_type' => $payload['payment_type'] ?? null,
+        ]);
+
         if ($verifySignature && config('wardrop.payment_driver') === 'midtrans') {
             if (! $this->midtransGateway->verifyWebhookSignature($payload)) {
+                Log::warning('Midtrans webhook rejected: invalid signature.', ['order_id' => $orderNumber]);
                 throw new ApiException('Invalid payment signature.', 'INVALID_SIGNATURE', 403);
             }
         }
 
-        $orderNumber = (string) ($payload['order_id'] ?? '');
-        $transactionStatus = strtolower((string) ($payload['transaction_status'] ?? ''));
         $fraudStatus = strtolower((string) ($payload['fraud_status'] ?? 'accept'));
 
         $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
@@ -131,10 +140,16 @@ class PaymentService
         $grossAmount = $payload['gross_amount'] ?? null;
 
         if ($grossAmount === null || ! is_numeric($grossAmount)) {
+            Log::warning('Midtrans webhook rejected: amount missing.', ['order_id' => $order->order_number]);
             throw new ApiException('Nominal pembayaran tidak ditemukan pada notifikasi.', 'AMOUNT_MISSING', 422);
         }
 
         if ((int) round((float) $grossAmount) !== (int) $order->total_amount) {
+            Log::warning('Midtrans webhook rejected: amount mismatch.', [
+                'order_id' => $order->order_number,
+                'expected' => (int) $order->total_amount,
+                'received' => (int) round((float) $grossAmount),
+            ]);
             throw new ApiException('Nominal pembayaran tidak sesuai dengan total pesanan.', 'AMOUNT_MISMATCH', 422);
         }
     }

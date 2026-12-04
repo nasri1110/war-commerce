@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Plus, Zap } from 'lucide-react';
@@ -39,6 +40,20 @@ export default function HomePage() {
   useEffect(() => {
     loadCatalog();
   }, [loadCatalog]);
+
+  // Refresh war stock figures periodically while a release is live.
+  useEffect(() => {
+    if (!warEvents.some((event) => event.is_live_now)) {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadCatalog();
+      }
+    }, 10000);
+
+    return () => clearInterval(timer);
+  }, [warEvents, loadCatalog]);
 
   const handleWarAction = async (item: WarEventItem, redirectToCheckout: boolean) => {
     if (!user) {
@@ -173,10 +188,12 @@ export default function HomePage() {
                   <div>
                     <div className="relative mb-4 aspect-[4/3] overflow-hidden rounded bg-neutral-100">
                       {item.product_variant.product.thumbnail_url && (
-                        <img
+                        <Image
                           src={item.product_variant.product.thumbnail_url}
                           alt={item.product_variant.product.name}
-                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                          fill
+                          sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                          className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                         />
                       )}
                       <span className="absolute left-2.5 top-2.5 rounded bg-white/95 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-900 border border-neutral-200">
@@ -290,12 +307,14 @@ export default function HomePage() {
                 className="group flex flex-col justify-between rounded-md border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-400"
               >
                 <div>
-                  <Link href={`/products/${product.slug}`} className="block aspect-[4/3] overflow-hidden rounded bg-neutral-100">
+                  <Link href={`/products/${product.slug}`} className="relative block aspect-[4/3] overflow-hidden rounded bg-neutral-100">
                     {product.thumbnail_url && (
-                      <img
+                      <Image
                         src={product.thumbnail_url}
                         alt={product.name}
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                        fill
+                        sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                        className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                       />
                     )}
                   </Link>

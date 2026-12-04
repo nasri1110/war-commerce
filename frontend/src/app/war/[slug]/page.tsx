@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Plus, RefreshCw, Zap } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -34,6 +35,17 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
 
   useEffect(() => {
     loadEvent();
+  }, [loadEvent]);
+
+  // Keep stock figures fresh during a live war without manual refresh.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadEvent();
+      }
+    }, 4000);
+
+    return () => clearInterval(timer);
   }, [loadEvent]);
 
   const handleAction = async (item: WarEventItem, fastCheckout: boolean) => {
@@ -118,12 +130,14 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
 
           return (
             <div key={item.id} className="rounded-md border border-neutral-200 bg-white p-4 space-y-4">
-              <div className="aspect-[4/3] overflow-hidden rounded bg-neutral-100">
+              <div className="relative aspect-[4/3] overflow-hidden rounded bg-neutral-100">
                 {item.product_variant.product.thumbnail_url && (
-                  <img
+                  <Image
                     src={item.product_variant.product.thumbnail_url}
                     alt={item.product_variant.product.name}
-                    className="h-full w-full object-cover"
+                    fill
+                    sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                    className="object-cover"
                   />
                 )}
               </div>

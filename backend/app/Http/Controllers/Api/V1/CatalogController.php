@@ -9,6 +9,7 @@ use App\Models\WarEvent;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class CatalogController extends Controller
 {
@@ -16,55 +17,67 @@ class CatalogController extends Controller
 
     public function products(Request $request): JsonResponse
     {
-        $query = Product::query()
-            ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price')])
-            ->where('is_active', true);
+        $cacheKey = 'catalog:products:'.md5(json_encode([
+            'q' => (string) $request->query('q', ''),
+            'category' => (string) $request->query('category', ''),
+            'page' => (int) $request->query('page', 1),
+        ]));
 
-        if ($search = trim((string) $request->query('q', ''))) {
-            $query->where('name', 'like', "%{$search}%");
-        }
+        $products = Cache::remember($cacheKey, now()->addSeconds(30), function () use ($request) {
+            $query = Product::query()
+                ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price')])
+                ->where('is_active', true);
 
-        if ($categorySlug = $request->query('category')) {
-            $query->whereHas('category', fn ($q) => $q->where('slug', $categorySlug));
-        }
+            if ($search = trim((string) $request->query('q', ''))) {
+                $query->where('name', 'like', "%{$search}%");
+            }
 
-        $products = $query->latest('id')->paginate(12);
+            if ($categorySlug = $request->query('category')) {
+                $query->whereHas('category', fn ($q) => $q->where('slug', $categorySlug));
+            }
+
+            return $query->latest('id')->paginate(12);
+        });
 
         return $this->success($products);
     }
 
     public function productDetail(string $slug): JsonResponse
     {
-        $product = Product::query()
+        $product = Cache::remember("catalog:product:{$slug}", now()->addSeconds(30), fn () => Product::query()
             ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price')])
             ->where('slug', $slug)
             ->where('is_active', true)
-            ->firstOrFail();
+            ->firstOrFail());
 
         return $this->success($product);
     }
 
     public function warEvents(): JsonResponse
     {
-        $events = WarEvent::query()
+        $events = Cache::remember('catalog:war-events', now()->addSeconds(10), fn () => WarEvent::query()
             ->with(['items.productVariant.product'])
             ->whereIn('status', [WarEventStatus::Active->value, WarEventStatus::Scheduled->value])
             ->orderBy('start_at')
             ->get()
-            ->map(fn (WarEvent $event): array => $this->serializeWarEvent($event));
+            ->map(fn (WarEvent $event): array => $this->serializeWarEvent($event)));
 
         return $this->success($events);
     }
 
     public function warEventDetail(string $slug): JsonResponse
     {
-        $event = WarEvent::query()
-            ->with(['items.productVariant.product'])
-            ->where('slug', $slug)
-            ->where('status', '!=', WarEventStatus::Draft->value)
-            ->firstOrFail();
+        // Short TTL: stock figures are display-only here; checkout always
+        // re-validates against the database under row locks.
+        $event = Cache::remember("catalog:war-event:{$slug}", now()->addSeconds(5), fn () => $this->serializeWarEvent(
+            WarEvent::query()
+                ->with(['items.productVariant.product'])
+                ->where('slug', $slug)
+                ->where('status', '!=', WarEventStatus::Draft->value)
+                ->firstOrFail()
+        ));
 
-        return $this->success($this->serializeWarEvent($event));
+        return $this->success($event);
     }
 
     private function serializeWarEvent(WarEvent $event): array
