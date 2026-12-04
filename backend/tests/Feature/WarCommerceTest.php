@@ -161,6 +161,7 @@ class WarCommerceTest extends TestCase
 
         // Simulate unpaid expiration -> stock returns to 1
         $orderId = (int) $checkoutRes->json('data.id');
+        $this->travel(16)->minutes();
         app(OrderExpirationService::class)->releaseOrder($orderId, OrderStatus::Expired);
         $this->assertSame(1, $warItem->fresh()->remaining_stock);
 

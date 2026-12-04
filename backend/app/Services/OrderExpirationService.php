@@ -40,6 +40,14 @@ class OrderExpirationService
                 return $lockedOrder;
             }
 
+            // Never expire an order before its payment deadline, even if the
+            // delayed job runs early (e.g. sync queue or a manual dispatch).
+            if ($targetStatus === OrderStatus::Expired
+                && $lockedOrder->expires_at !== null
+                && $lockedOrder->expires_at->isFuture()) {
+                return $lockedOrder;
+            }
+
             foreach ($lockedOrder->items as $item) {
                 if ($item->war_event_item_id !== null) {
                     WarEventItem::query()
