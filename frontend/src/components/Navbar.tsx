@@ -22,10 +22,6 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur">
-      <div className="bg-neutral-950 px-4 py-1.5 text-center text-[11px] tracking-wide text-neutral-300">
-        Rilis terbatas dengan verifikasi stok instan • Pembayaran QRIS, Virtual Account & COD
-      </div>
-
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-8">
           <Link href="/" className="text-base font-bold tracking-[0.16em] uppercase text-neutral-950">
