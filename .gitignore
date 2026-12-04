@@ -1,0 +1,13 @@
+.env
+.DS_Store
+Thumbs.db
+*.log
+backend/vendor/
+backend/node_modules/
+backend/.env
+backend/.env.production
+backend/storage/*.key
+frontend/node_modules/
+frontend/.next/
+frontend/next-env.d.ts
+frontend/.env*.local

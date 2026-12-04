@@ -1,0 +1,267 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\OrderStatus;
+use App\Enums\UserRole;
+use App\Enums\WarEventStatus;
+use App\Mail\OtpMail;
+use App\Models\Product;
+use App\Models\User;
+use App\Models\WarEvent;
+use App\Services\OrderExpirationService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Tests\TestCase;
+
+class WarCommerceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_complete_auth_register_otp_verification_and_login(): void
+    {
+        Mail::fake();
+
+        $registerRes = $this->postJson('/api/v1/auth/register', [
+            'name' => 'Budi Santoso',
+            'email' => 'budi@example.com',
+            'phone' => '081234567899',
+            'password' => 'Secret123!',
+            'password_confirmation' => 'Secret123!',
+        ]);
+
+        $registerRes->assertStatus(201)
+            ->assertJsonPath('data.requires_otp_verification', true);
+
+        $sentCode = null;
+        Mail::assertQueued(OtpMail::class, function (OtpMail $mail) use (&$sentCode): bool {
+            $sentCode = $mail->code;
+
+            return $mail->hasTo('budi@example.com');
+        });
+
+        // Unverified login must be rejected
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'budi@example.com',
+            'password' => 'Secret123!',
+        ])->assertStatus(403);
+
+        // Verify OTP
+        $verifyRes = $this->postJson('/api/v1/auth/verify-otp', [
+            'email' => 'budi@example.com',
+            'code' => $sentCode,
+        ]);
+
+        $verifyRes->assertStatus(200)
+            ->assertJsonStructure(['data' => ['token', 'user']]);
+    }
+
+    public function test_rbac_boundaries_for_user_admin_and_owner(): void
+    {
+        $buyer = User::factory()->create(['role' => UserRole::User]);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $owner = User::factory()->create(['role' => UserRole::Owner]);
+
+        // User cannot access admin or owner routes
+        $this->actingAs($buyer)->getJson('/api/v1/admin/products')->assertStatus(403);
+        $this->actingAs($buyer)->getJson('/api/v1/owner/analytics')->assertStatus(403);
+
+        // Admin can access admin routes, cannot access owner routes
+        $this->actingAs($admin)->getJson('/api/v1/admin/products')->assertStatus(200);
+        $this->actingAs($admin)->getJson('/api/v1/owner/analytics')->assertStatus(403);
+
+        // Owner can access both admin and owner routes
+        $this->actingAs($owner)->getJson('/api/v1/admin/products')->assertStatus(200);
+        $this->actingAs($owner)->getJson('/api/v1/owner/analytics')->assertStatus(200);
+    }
+
+    public function test_war_checkout_qris_enforces_stock_and_restores_on_expiration(): void
+    {
+        $buyer1 = User::factory()->create();
+        $buyer2 = User::factory()->create();
+
+        $address1 = $this->createAddress($buyer1);
+        $address2 = $this->createAddress($buyer2);
+
+        $product = Product::create([
+            'name' => 'Limited Drop Shoes',
+            'slug' => 'limited-drop-shoes',
+            'is_active' => true,
+        ]);
+        $variant = $product->variants()->create([
+            'sku' => 'LDS-42',
+            'name' => 'Size 42',
+            'price' => 500000,
+            'weight_gram' => 800,
+            'stock_regular' => 10,
+            'is_active' => true,
+        ]);
+
+        $warEvent = WarEvent::create([
+            'title' => 'Flash Drop 1',
+            'slug' => 'flash-drop-1',
+            'start_at' => now()->subMinutes(5),
+            'end_at' => now()->addHour(),
+            'allow_cod' => false,
+            'payment_timeout_minutes' => 15,
+            'status' => WarEventStatus::Active,
+        ]);
+
+        $warItem = $warEvent->items()->create([
+            'product_variant_id' => $variant->id,
+            'war_price' => 250000,
+            'allocated_stock' => 1,
+            'remaining_stock' => 1,
+            'max_qty_per_user' => 1,
+        ]);
+
+        $this->actingAs($buyer1)->postJson('/api/v1/cart/items', [
+            'product_variant_id' => $variant->id,
+            'war_event_item_id' => $warItem->id,
+            'qty' => 1,
+        ])->assertStatus(201);
+
+        // COD must be blocked for this war event
+        $this->actingAs($buyer1)->postJson('/api/v1/checkout', [
+            'address_id' => $address1->id,
+            'payment_method' => 'cod',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ])->assertStatus(422);
+
+        $checkoutRes = $this->actingAs($buyer1)->withHeader('Idempotency-Key', 'idem-123')->postJson('/api/v1/checkout', [
+            'address_id' => $address1->id,
+            'payment_method' => 'qris',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ]);
+
+        $checkoutRes->assertStatus(201)
+            ->assertJsonPath('data.status', OrderStatus::PendingPayment->value)
+            ->assertJsonPath('data.payment.payment_type', 'qris');
+
+        // Idempotent retry returns the exact same order
+        $retryRes = $this->actingAs($buyer1)->withHeader('Idempotency-Key', 'idem-123')->postJson('/api/v1/checkout', [
+            'address_id' => $address1->id,
+            'payment_method' => 'qris',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ]);
+        $retryRes->assertStatus(201)
+            ->assertJsonPath('data.id', $checkoutRes->json('data.id'));
+
+        $this->assertSame(0, $warItem->fresh()->remaining_stock);
+
+        // Buyer 2 tries to add remaining stock -> 409 Out of Stock
+        $this->actingAs($buyer2)->postJson('/api/v1/cart/items', [
+            'product_variant_id' => $variant->id,
+            'war_event_item_id' => $warItem->id,
+            'qty' => 1,
+        ])->assertStatus(409);
+
+        // Simulate unpaid expiration -> stock returns to 1
+        $orderId = (int) $checkoutRes->json('data.id');
+        app(OrderExpirationService::class)->releaseOrder($orderId, OrderStatus::Expired);
+        $this->assertSame(1, $warItem->fresh()->remaining_stock);
+
+        // Buyer 2 checks out via Bank VA
+        $this->actingAs($buyer2)->postJson('/api/v1/cart/items', [
+            'product_variant_id' => $variant->id,
+            'war_event_item_id' => $warItem->id,
+            'qty' => 1,
+        ])->assertStatus(201);
+
+        $vaRes = $this->actingAs($buyer2)->postJson('/api/v1/checkout', [
+            'address_id' => $address2->id,
+            'payment_method' => 'va',
+            'bank_code' => 'bca',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ]);
+
+        $vaRes->assertStatus(201)->assertJsonPath('data.payment.bank_code', 'bca');
+    }
+
+    public function test_admin_can_block_cod_and_verify_payment_simulation(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $buyer = User::factory()->create();
+        $address = $this->createAddress($buyer);
+
+        $product = Product::create([
+            'name' => 'Regular Hoodie',
+            'slug' => 'regular-hoodie',
+            'is_active' => true,
+        ]);
+        $variant = $product->variants()->create([
+            'sku' => 'RH-L',
+            'name' => 'Size L',
+            'price' => 200000,
+            'weight_gram' => 600,
+            'stock_regular' => 10,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($buyer)->postJson('/api/v1/cart/items', [
+            'product_variant_id' => $variant->id,
+            'qty' => 1,
+        ])->assertStatus(201);
+
+        // Regular COD works before block
+        $this->actingAs($buyer)->postJson('/api/v1/checkout', [
+            'address_id' => $address->id,
+            'payment_method' => 'cod',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ])->assertStatus(201)->assertJsonPath('data.status', OrderStatus::Processing->value);
+
+        // Admin blocks COD for buyer
+        $this->actingAs($admin)->patchJson("/api/v1/admin/users/{$buyer->id}/cod-block", [
+            'is_cod_blocked' => true,
+            'reason' => 'COD fiktif',
+        ])->assertStatus(200);
+
+        $this->assertTrue($buyer->fresh()->is_cod_blocked);
+
+        $this->actingAs($buyer)->postJson('/api/v1/cart/items', [
+            'product_variant_id' => $variant->id,
+            'qty' => 1,
+        ])->assertStatus(201);
+
+        $this->actingAs($buyer)->postJson('/api/v1/checkout', [
+            'address_id' => $address->id,
+            'payment_method' => 'cod',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ])->assertStatus(403);
+
+        // QRIS still works and can be settled via sandbox simulation
+        $qrisRes = $this->actingAs($buyer)->postJson('/api/v1/checkout', [
+            'address_id' => $address->id,
+            'payment_method' => 'qris',
+            'courier_code' => 'jne',
+            'courier_service' => 'REG',
+        ]);
+        $qrisRes->assertStatus(201)->assertJsonPath('data.status', OrderStatus::PendingPayment->value);
+
+        $orderNumber = $qrisRes->json('data.order_number');
+        $this->actingAs($buyer)->postJson("/api/v1/orders/{$orderNumber}/simulate-pay")
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', OrderStatus::Paid->value);
+    }
+
+    private function createAddress(User $user)
+    {
+        return $user->addresses()->create([
+            'label' => 'Rumah',
+            'recipient_name' => $user->name,
+            'phone' => $user->phone,
+            'province' => 'DKI Jakarta',
+            'city' => 'Jakarta Selatan',
+            'district' => 'Setiabudi',
+            'postal_code' => '12910',
+            'full_address' => 'Jl. Sudirman No. 1',
+            'is_default' => true,
+        ]);
+    }
+}

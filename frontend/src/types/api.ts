@@ -1,0 +1,254 @@
+export type UserRole = 'owner' | 'admin' | 'user';
+export type PaymentMethod = 'qris' | 'va' | 'cod';
+export type OrderStatus =
+  | 'pending_payment'
+  | 'paid'
+  | 'processing'
+  | 'shipped'
+  | 'completed'
+  | 'cancelled'
+  | 'expired';
+
+export interface User {
+  id: number;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: UserRole;
+  role_label?: string;
+  email_verified?: boolean;
+  is_cod_blocked: boolean;
+  cod_blocked_reason?: string | null;
+  is_active: boolean;
+  orders_count?: number;
+  created_at?: string;
+}
+
+export interface UserAddress {
+  id: number;
+  label: string;
+  recipient_name: string;
+  phone: string;
+  province: string;
+  city: string;
+  district: string;
+  postal_code: string;
+  full_address: string;
+  is_default: boolean;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  slug: string;
+}
+
+export interface ProductVariant {
+  id: number;
+  product_id?: number;
+  sku: string;
+  name: string;
+  price: number;
+  weight_gram: number;
+  stock_regular: number;
+  is_active: boolean;
+}
+
+export interface Product {
+  id: number;
+  category_id: number | null;
+  category?: Category | null;
+  name: string;
+  slug: string;
+  description: string | null;
+  thumbnail_url: string | null;
+  is_active: boolean;
+  variants: ProductVariant[];
+}
+
+export interface WarEventItem {
+  id: number;
+  war_price: number;
+  allocated_stock: number;
+  remaining_stock: number;
+  max_qty_per_user: number;
+  product_variant: {
+    id: number;
+    sku: string;
+    name: string;
+    regular_price?: number;
+    price?: number;
+    weight_gram: number;
+    product: {
+      id: number;
+      name: string;
+      slug: string;
+      thumbnail_url: string | null;
+    };
+  };
+}
+
+export interface WarEvent {
+  id: number;
+  title: string;
+  slug: string;
+  description: string | null;
+  banner_url: string | null;
+  start_at: string;
+  end_at: string;
+  allow_cod: boolean;
+  payment_timeout_minutes: number;
+  status: 'draft' | 'scheduled' | 'active' | 'ended';
+  is_live_now?: boolean;
+  items: WarEventItem[];
+}
+
+export interface CartItem {
+  id: number;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+  is_war_item: boolean;
+  max_qty_per_user: number | null;
+  available_stock: number;
+  product: {
+    id: number;
+    name: string;
+    slug: string;
+    thumbnail_url: string | null;
+  };
+  variant: {
+    id: number;
+    sku: string;
+    name: string;
+    weight_gram: number;
+  };
+  war_event: {
+    id: number;
+    title: string;
+    slug: string;
+    war_event_item_id: number;
+    is_live: boolean;
+    allow_cod: boolean;
+  } | null;
+}
+
+export interface CartSummary {
+  id: number;
+  items: CartItem[];
+  item_count: number;
+  subtotal: number;
+  total_weight_gram: number;
+  has_war_items: boolean;
+  war_allows_cod: boolean;
+}
+
+export interface ShippingOption {
+  courier_code: string;
+  courier_service: string;
+  label: string;
+  cost: number;
+  supports_cod: boolean;
+  billable_kg: number;
+}
+
+export interface PaymentRecord {
+  id: number;
+  gateway: string;
+  external_id: string | null;
+  payment_type: PaymentMethod;
+  bank_code: string | null;
+  va_number: string | null;
+  qris_string: string | null;
+  qris_url: string | null;
+  amount: number;
+  status: string;
+  expires_at: string | null;
+  paid_at: string | null;
+}
+
+export interface OrderItemRecord {
+  id: number;
+  product_variant_id: number;
+  war_event_item_id: number | null;
+  product_name_snapshot: string;
+  variant_name_snapshot: string;
+  unit_price: number;
+  qty: number;
+  line_total: number;
+}
+
+export interface Order {
+  id: number;
+  order_number: string;
+  user_id: number;
+  user?: Pick<User, 'id' | 'name' | 'email' | 'phone'>;
+  war_event_id: number | null;
+  war_event?: { id: number; title: string; slug: string } | null;
+  shipping_address_snapshot: UserAddress;
+  courier_code: string;
+  courier_service: string;
+  shipping_cost: number;
+  subtotal: number;
+  service_fee: number;
+  total_amount: number;
+  payment_method: PaymentMethod;
+  status: OrderStatus;
+  tracking_number: string | null;
+  notes: string | null;
+  expires_at: string | null;
+  paid_at: string | null;
+  shipped_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  items: OrderItemRecord[];
+  payment?: PaymentRecord | null;
+}
+
+export interface StoreSettings {
+  payment_timeout_minutes: number;
+  cod_enabled_global: boolean;
+  cod_allowed_during_war: boolean;
+  cod_max_amount: number;
+  service_fee_qris_percent: number;
+  service_fee_va_flat: number;
+  default_shipping_flat_rate: number;
+}
+
+export interface OwnerAnalytics {
+  summary: {
+    registered_customers: number;
+    total_orders: number;
+    paid_orders: number;
+    expired_orders: number;
+    cancelled_orders: number;
+    conversion_rate_percent: number;
+    paid_revenue: number;
+    pending_revenue: number;
+  };
+  payment_breakdown: Array<{
+    payment_method: PaymentMethod;
+    total_orders: number;
+    total_amount: number;
+  }>;
+  war_events: Array<{
+    id: number;
+    title: string;
+    status: string;
+    items_count: number;
+    total_allocated_stock: number;
+    total_remaining_stock: number;
+  }>;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  action: string;
+  subject_type: string;
+  subject_id: string | null;
+  old_values: Record<string, unknown> | null;
+  new_values: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+  actor: { id: number; name: string; email: string; role: UserRole } | null;
+}

@@ -1,0 +1,343 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
+import { apiFetch, ApiError } from '@/lib/api';
+import { formatRupiah } from '@/lib/format';
+import { useAuth } from '@/context/AuthContext';
+import { CountdownTimer } from '@/components/CountdownTimer';
+import type { Product, WarEvent, WarEventItem } from '@/types/api';
+
+export default function HomePage() {
+  const { user, refreshCart } = useAuth();
+  const router = useRouter();
+  const [warEvents, setWarEvents] = useState<WarEvent[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [serverTime, setServerTime] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [busyItemId, setBusyItemId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const loadCatalog = useCallback(async () => {
+    try {
+      const [warRes, prodRes] = await Promise.all([
+        apiFetch<WarEvent[]>('/war-events'),
+        apiFetch<{ data: Product[] }>('/products'),
+      ]);
+      setWarEvents(warRes.data);
+      setServerTime(warRes.meta.server_time);
+      setProducts(prodRes.data.data || []);
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Gagal memuat katalog.' });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCatalog();
+  }, [loadCatalog]);
+
+  const handleWarAction = async (item: WarEventItem, redirectToCheckout: boolean) => {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+
+    setBusyItemId(item.id);
+    setFeedback(null);
+    try {
+      await apiFetch('/cart/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          product_variant_id: item.product_variant.id,
+          war_event_item_id: item.id,
+          qty: 1,
+        }),
+      });
+      await refreshCart();
+      if (redirectToCheckout) {
+        router.push('/checkout');
+      } else {
+        setFeedback({ type: 'ok', text: `${item.product_variant.product.name} ditambahkan ke tas belanja.` });
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Gagal memproses item rilis.';
+      setFeedback({ type: 'err', text: msg });
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const handleAddRegular = async (product: Product) => {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+
+    const firstVariant = product.variants.find((v) => v.is_active && v.stock_regular > 0);
+    if (!firstVariant) {
+      setFeedback({ type: 'err', text: 'Stok produk sedang habis.' });
+      return;
+    }
+
+    setBusyItemId(firstVariant.id);
+    setFeedback(null);
+    try {
+      await apiFetch('/cart/items', {
+        method: 'POST',
+        body: JSON.stringify({ product_variant_id: firstVariant.id, qty: 1 }),
+      });
+      await refreshCart();
+      setFeedback({ type: 'ok', text: `${product.name} (${firstVariant.name}) ditambahkan ke tas belanja.` });
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Gagal menambahkan ke tas belanja.';
+      setFeedback({ type: 'err', text: msg });
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const liveEvents = warEvents.filter((e) => e.is_live_now);
+  const upcomingEvents = warEvents.filter((e) => !e.is_live_now && e.status === 'scheduled');
+
+  if (loading) {
+    return (
+      <div className="space-y-8">
+        <div className="h-64 animate-pulse rounded-md bg-neutral-200/70" />
+        <div className="grid gap-6 md:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-80 animate-pulse rounded-md bg-neutral-200/70" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-14">
+      {feedback && (
+        <div
+          className={`flex items-center justify-between rounded-md border px-4 py-3 text-sm ${
+            feedback.type === 'ok'
+              ? 'border-neutral-300 bg-white text-neutral-900'
+              : 'border-red-200 bg-red-50 text-red-800'
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button type="button" onClick={() => setFeedback(null)} className="text-xs font-medium underline">
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {/* Active Flash Release Section */}
+      {liveEvents.map((event) => (
+        <section key={event.id} className="space-y-6">
+          <div className="flex flex-col gap-4 border-b border-neutral-200 pb-6 md:flex-row md:items-end md:justify-between">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-red-700">
+                <span className="h-2 w-2 rounded-full bg-red-600" />
+                Rilis Berlangsung
+              </div>
+              <h1 className="text-2xl font-semibold tracking-tight text-neutral-950 md:text-3xl">{event.title}</h1>
+              <p className="max-w-2xl text-sm text-neutral-600">{event.description}</p>
+              <p className="text-xs text-neutral-500">
+                Batas bayar {event.payment_timeout_minutes} menit • {event.allow_cod ? 'COD tersedia' : 'Khusus QRIS & Virtual Account'}
+              </p>
+            </div>
+
+            <div className="flex flex-col items-start gap-2.5 md:items-end">
+              <CountdownTimer targetIso={event.end_at} serverTimeIso={serverTime} label="Berakhir dalam" />
+              <Link
+                href={`/war/${event.slug}`}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-neutral-900 hover:underline"
+              >
+                Lihat Halaman Rilis <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {event.items.map((item) => {
+              const pct = item.allocated_stock > 0 ? Math.round((item.remaining_stock / item.allocated_stock) * 100) : 0;
+              const soldOut = item.remaining_stock <= 0;
+
+              return (
+                <div
+                  key={item.id}
+                  className="group flex flex-col justify-between rounded-md border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-400"
+                >
+                  <div>
+                    <div className="relative mb-4 aspect-[4/3] overflow-hidden rounded bg-neutral-100">
+                      {item.product_variant.product.thumbnail_url && (
+                        <img
+                          src={item.product_variant.product.thumbnail_url}
+                          alt={item.product_variant.product.name}
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                        />
+                      )}
+                      <span className="absolute left-2.5 top-2.5 rounded bg-white/95 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-900 border border-neutral-200">
+                        Maks {item.max_qty_per_user} / Akun
+                      </span>
+                    </div>
+
+                    <h3 className="font-semibold text-neutral-950">{item.product_variant.product.name}</h3>
+                    <p className="mt-0.5 text-xs text-neutral-500">{item.product_variant.name}</p>
+
+                    <div className="mt-3 flex items-baseline gap-2.5 tabular-nums">
+                      <span className="text-base font-bold text-neutral-950">{formatRupiah(item.war_price)}</span>
+                      {item.product_variant.regular_price && (
+                        <span className="text-xs text-neutral-400 line-through">
+                          {formatRupiah(item.product_variant.regular_price)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-4">
+                      <div className="mb-1.5 flex justify-between text-[11px] text-neutral-500">
+                        <span className={soldOut ? 'font-semibold text-red-700' : ''}>
+                          {soldOut ? 'Stok Habis' : `Tersisa ${item.remaining_stock} dari ${item.allocated_stock}`}
+                        </span>
+                        <span>{pct}%</span>
+                      </div>
+                      <div className="h-1 overflow-hidden rounded-full bg-neutral-100">
+                        <div
+                          className={`h-full transition-all ${soldOut ? 'bg-neutral-300' : 'bg-neutral-950'}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={soldOut || busyItemId === item.id}
+                      onClick={() => handleWarAction(item, false)}
+                      className="rounded border border-neutral-300 bg-white px-3 py-2.5 text-xs font-medium text-neutral-900 hover:border-neutral-950 disabled:opacity-40 transition-colors"
+                    >
+                      + Tas
+                    </button>
+                    <button
+                      type="button"
+                      disabled={soldOut || busyItemId === item.id}
+                      onClick={() => handleWarAction(item, true)}
+                      className="rounded bg-neutral-950 px-3 py-2.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40 transition-colors"
+                    >
+                      {soldOut ? 'Habis' : 'Beli Langsung'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+
+      {/* Upcoming Releases */}
+      {upcomingEvents.length > 0 && (
+        <section className="space-y-4">
+          <div className="border-b border-neutral-200 pb-3">
+            <h2 className="text-lg font-semibold tracking-tight text-neutral-950">Jadwal Rilis Mendatang</h2>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {upcomingEvents.map((event) => (
+              <Link
+                key={event.id}
+                href={`/war/${event.slug}`}
+                className="flex flex-col justify-between rounded-md border border-neutral-200 bg-white p-5 hover:border-neutral-400 transition-colors"
+              >
+                <div>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">
+                    Segera Dirilis
+                  </span>
+                  <h3 className="mt-1.5 text-base font-semibold text-neutral-950">{event.title}</h3>
+                  <p className="mt-1 text-sm text-neutral-600">{event.description}</p>
+                </div>
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-4">
+                  <CountdownTimer targetIso={event.start_at} serverTimeIso={serverTime} label="Dibuka dalam" />
+                  <span className="text-xs font-medium text-neutral-900">Lihat Pratinjau →</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Regular Catalog */}
+      <section className="space-y-5">
+        <div className="flex items-end justify-between border-b border-neutral-200 pb-3">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">Koleksi</p>
+            <h2 className="text-lg font-semibold tracking-tight text-neutral-950">Katalog Reguler</h2>
+          </div>
+        </div>
+
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {products.map((product) => {
+            const minPrice = product.variants.length
+              ? Math.min(...product.variants.map((v) => v.price))
+              : 0;
+            const totalStock = product.variants.reduce((sum, v) => sum + v.stock_regular, 0);
+
+            return (
+              <div
+                key={product.id}
+                className="group flex flex-col justify-between rounded-md border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-400"
+              >
+                <div>
+                  <Link href={`/products/${product.slug}`} className="block aspect-[4/3] overflow-hidden rounded bg-neutral-100">
+                    {product.thumbnail_url && (
+                      <img
+                        src={product.thumbnail_url}
+                        alt={product.name}
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
+                    )}
+                  </Link>
+                  <div className="mt-4">
+                    {product.category && (
+                      <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-neutral-500">
+                        {product.category.name}
+                      </span>
+                    )}
+                    <Link href={`/products/${product.slug}`}>
+                      <h3 className="mt-0.5 font-semibold text-neutral-950 group-hover:underline">{product.name}</h3>
+                    </Link>
+                    <p className="mt-1 line-clamp-2 text-xs text-neutral-500">{product.description}</p>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex items-center justify-between border-t border-neutral-100 pt-3.5">
+                  <div>
+                    <div className="text-sm font-bold tabular-nums text-neutral-950">{formatRupiah(minPrice)}</div>
+                    <div className="text-[11px] text-neutral-500">Stok: {totalStock}</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Link
+                      href={`/products/${product.slug}`}
+                      className="rounded border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-900 hover:text-neutral-950"
+                    >
+                      Detail
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={totalStock <= 0}
+                      onClick={() => handleAddRegular(product)}
+                      className="rounded bg-neutral-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
+                    >
+                      + Tas
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}

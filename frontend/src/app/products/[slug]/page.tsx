@@ -1,0 +1,128 @@
+'use client';
+
+import { use, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { apiFetch, ApiError } from '@/lib/api';
+import { formatRupiah } from '@/lib/format';
+import { useAuth } from '@/context/AuthContext';
+import type { Product } from '@/types/api';
+
+export default function ProductDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = use(params);
+  const { user, refreshCart } = useAuth();
+  const router = useRouter();
+
+  const [product, setProduct] = useState<Product | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
+  const [qty, setQty] = useState(1);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiFetch<Product>(`/products/${slug}`)
+      .then((res) => {
+        setProduct(res.data);
+        if (res.data.variants.length > 0) {
+          setSelectedVariantId(res.data.variants[0].id);
+        }
+      })
+      .catch(() => setMessage('Produk tidak ditemukan.'));
+  }, [slug]);
+
+  if (!product) {
+    return <div className="rounded-md border border-neutral-200 bg-white p-6 text-sm text-neutral-500">{message || 'Memuat produk...'}</div>;
+  }
+
+  const activeVariant = product.variants.find((v) => v.id === selectedVariantId) ?? product.variants[0];
+
+  const handleAddToCart = async () => {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    if (!activeVariant) return;
+
+    setMessage(null);
+    try {
+      await apiFetch('/cart/items', {
+        method: 'POST',
+        body: JSON.stringify({ product_variant_id: activeVariant.id, qty }),
+      });
+      await refreshCart();
+      setMessage('Ditambahkan ke tas belanja.');
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : 'Gagal menambahkan item.');
+    }
+  };
+
+  return (
+    <div className="grid gap-10 rounded-md border border-neutral-200 bg-white p-6 md:grid-cols-2 md:p-8">
+      <div className="aspect-square overflow-hidden rounded bg-neutral-100">
+        {product.thumbnail_url && (
+          <img src={product.thumbnail_url} alt={product.name} className="h-full w-full object-cover" />
+        )}
+      </div>
+
+      <div className="flex flex-col justify-between space-y-6">
+        <div>
+          {product.category && (
+            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">
+              {product.category.name}
+            </span>
+          )}
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-950">{product.name}</h1>
+          <p className="mt-3 text-sm leading-relaxed text-neutral-600">{product.description}</p>
+
+          {activeVariant && (
+            <div className="mt-5 text-2xl font-bold tabular-nums text-neutral-950">{formatRupiah(activeVariant.price)}</div>
+          )}
+
+          <div className="mt-6 space-y-2.5">
+            <label className="block text-xs font-medium uppercase tracking-[0.12em] text-neutral-500">Varian</label>
+            <div className="flex flex-wrap gap-2">
+              {product.variants.map((variant) => (
+                <button
+                  key={variant.id}
+                  type="button"
+                  onClick={() => setSelectedVariantId(variant.id)}
+                  className={`rounded border px-3.5 py-2 text-xs font-medium transition-colors ${
+                    variant.id === activeVariant?.id
+                      ? 'border-neutral-950 bg-neutral-950 text-white'
+                      : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-900'
+                  }`}
+                >
+                  {variant.name} (Stok: {variant.stock_regular})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-5 flex items-center gap-3">
+            <label className="text-xs font-medium text-neutral-600">Jumlah</label>
+            <input
+              type="number"
+              min={1}
+              max={activeVariant?.stock_regular || 1}
+              value={qty}
+              onChange={(e) => setQty(Math.max(1, Number(e.target.value)))}
+              className="w-20 rounded border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-950"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {message && (
+            <div className="rounded border border-neutral-300 bg-stone-50 px-3 py-2 text-xs text-neutral-800">{message}</div>
+          )}
+          <button
+            type="button"
+            disabled={!activeVariant || activeVariant.stock_regular <= 0}
+            onClick={handleAddToCart}
+            className="w-full rounded bg-neutral-950 py-3.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-40"
+          >
+            Tambahkan ke Tas Belanja
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

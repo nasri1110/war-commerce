@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Enums\PaymentMethod;
+use App\Http\Controllers\Controller;
+use App\Services\CheckoutService;
+use App\Traits\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class CheckoutController extends Controller
+{
+    use ApiResponse;
+
+    public function __construct(private readonly CheckoutService $checkoutService) {}
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'address_id' => ['required', 'integer'],
+            'payment_method' => ['required', Rule::enum(PaymentMethod::class)],
+            'bank_code' => ['required_if:payment_method,va', 'nullable', 'string', Rule::in(config('wardrop.supported_va_banks', []))],
+            'courier_code' => ['required', 'string', 'max:30'],
+            'courier_service' => ['required', 'string', 'max:50'],
+            'notes' => ['nullable', 'string', 'max:300'],
+            'cart_item_ids' => ['nullable', 'array'],
+            'cart_item_ids.*' => ['integer'],
+        ]);
+
+        $order = $this->checkoutService->checkout(
+            user: $request->user(),
+            addressId: (int) $validated['address_id'],
+            paymentMethod: PaymentMethod::from($validated['payment_method']),
+            courierCode: $validated['courier_code'],
+            courierService: $validated['courier_service'],
+            bankCode: $validated['bank_code'] ?? null,
+            notes: $validated['notes'] ?? null,
+            cartItemIds: $validated['cart_item_ids'] ?? null,
+            idempotencyKey: $request->header('Idempotency-Key'),
+        );
+
+        return $this->created($order, 'Pesanan berhasil dibuat.');
+    }
+}

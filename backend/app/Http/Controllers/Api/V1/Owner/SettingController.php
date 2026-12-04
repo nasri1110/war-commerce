@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Owner;
+
+use App\Http\Controllers\Controller;
+use App\Services\AuditLogService;
+use App\Services\StoreSettingService;
+use App\Traits\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class SettingController extends Controller
+{
+    use ApiResponse;
+
+    public function __construct(
+        private readonly StoreSettingService $settings,
+        private readonly AuditLogService $audit,
+    ) {}
+
+    public function index(): JsonResponse
+    {
+        return $this->success($this->settings->all());
+    }
+
+    public function update(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'payment_timeout_minutes' => ['sometimes', 'integer', 'min:3', 'max:120'],
+            'cod_enabled_global' => ['sometimes', 'boolean'],
+            'cod_allowed_during_war' => ['sometimes', 'boolean'],
+            'cod_max_amount' => ['sometimes', 'integer', 'min:50000', 'max:10000000'],
+            'service_fee_qris_percent' => ['sometimes', 'numeric', 'min:0', 'max:5'],
+            'service_fee_va_flat' => ['sometimes', 'integer', 'min:0', 'max:25000'],
+            'default_shipping_flat_rate' => ['sometimes', 'integer', 'min:5000', 'max:100000'],
+        ]);
+
+        $old = $this->settings->all();
+        $updated = $this->settings->updateMany($validated);
+
+        $this->audit->record($request->user(), 'owner.settings_updated', 'store_settings', null, $old, $updated);
+
+        return $this->success($updated, 'Pengaturan toko berhasil disimpan.');
+    }
+}

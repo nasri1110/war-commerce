@@ -1,0 +1,107 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+use App\Models\Order;
+use App\Models\ProductVariant;
+use App\Models\WarEventItem;
+use Illuminate\Support\Facades\DB;
+
+class OrderExpirationService
+{
+    public function __construct(private readonly WarStockService $warStock) {}
+
+    /**
+     * Transition an unpaid/cancellable order and atomically restore reserved stock.
+     */
+    public function releaseOrder(int $orderId, OrderStatus $targetStatus = OrderStatus::Expired, ?array $webhookPayload = null): ?Order
+    {
+        $releasedWarItems = [];
+
+        $order = DB::transaction(function () use ($orderId, $targetStatus, $webhookPayload, &$releasedWarItems): ?Order {
+            /** @var Order|null $lockedOrder */
+            $lockedOrder = Order::query()
+                ->with(['items', 'payment'])
+                ->whereKey($orderId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $lockedOrder) {
+                return null;
+            }
+
+            if (! $lockedOrder->status->occupiesStock()) {
+                return $lockedOrder;
+            }
+
+            if ($targetStatus === OrderStatus::Expired && $lockedOrder->status !== OrderStatus::PendingPayment) {
+                return $lockedOrder;
+            }
+
+            foreach ($lockedOrder->items as $item) {
+                if ($item->war_event_item_id !== null) {
+                    WarEventItem::query()
+                        ->whereKey($item->war_event_item_id)
+                        ->lockForUpdate()
+                        ->increment('remaining_stock', $item->qty);
+
+                    $releasedWarItems[] = [
+                        'id' => $item->war_event_item_id,
+                        'qty' => $item->qty,
+                    ];
+                } else {
+                    ProductVariant::query()
+                        ->whereKey($item->product_variant_id)
+                        ->lockForUpdate()
+                        ->increment('stock_regular', $item->qty);
+                }
+            }
+
+            $lockedOrder->update([
+                'status' => $targetStatus,
+                'cancelled_at' => $targetStatus === OrderStatus::Cancelled ? now() : $lockedOrder->cancelled_at,
+            ]);
+
+            if ($lockedOrder->payment) {
+                $paymentStatus = $targetStatus === OrderStatus::Expired
+                    ? PaymentStatus::Expired
+                    : PaymentStatus::Cancelled;
+
+                $lockedOrder->payment->update([
+                    'status' => $paymentStatus,
+                    'raw_webhook_payload' => $webhookPayload ?? $lockedOrder->payment->raw_webhook_payload,
+                ]);
+            }
+
+            return $lockedOrder->fresh(['items', 'payment']);
+        });
+
+        // Release Redis counters only after DB transaction commits successfully
+        foreach ($releasedWarItems as $released) {
+            $this->warStock->release($released['id'], $released['qty']);
+        }
+
+        return $order;
+    }
+
+    public function expireOverdueOrders(): int
+    {
+        $overdueIds = Order::query()
+            ->where('status', OrderStatus::PendingPayment->value)
+            ->whereNotNull('expires_at')
+            ->where('expires_at', '<=', now())
+            ->pluck('id');
+
+        $count = 0;
+        foreach ($overdueIds as $orderId) {
+            $released = $this->releaseOrder((int) $orderId, OrderStatus::Expired);
+            if ($released && $released->status === OrderStatus::Expired) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+}
