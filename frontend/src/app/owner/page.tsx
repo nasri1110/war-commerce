@@ -155,7 +155,7 @@ export default function OwnerDashboardPage() {
                 <p className="text-sm text-neutral-500">Belum ada transaksi lunas.</p>
               ) : (
                 analytics.payment_breakdown.map((pm) => (
-                  <div key={pm.payment_method} className="flex justify-between rounded border border-neutral-200 bg-stone-50 p-3 text-sm">
+                  <div key={pm.payment_method} className="flex flex-wrap justify-between gap-2 rounded border border-neutral-200 bg-stone-50 p-3 text-sm">
                     <span className="font-semibold uppercase text-neutral-900">{pm.payment_method}</span>
                     <span className="tabular-nums text-neutral-700">
                       {pm.total_orders} order • <strong className="text-neutral-950">{formatRupiah(Number(pm.total_amount))}</strong>
@@ -169,7 +169,7 @@ export default function OwnerDashboardPage() {
               <h2 className="text-sm font-semibold text-neutral-950">Penyerapan Stok Rilis</h2>
               {analytics.war_events.map((ev) => (
                 <div key={ev.id} className="rounded border border-neutral-200 bg-stone-50 p-3 text-sm">
-                  <div className="flex justify-between">
+                  <div className="flex flex-wrap justify-between gap-2">
                     <span className="font-medium text-neutral-950">{ev.title}</span>
                     <span className="text-[11px] font-semibold uppercase text-neutral-500">{ev.status}</span>
                   </div>

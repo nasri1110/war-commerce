@@ -56,7 +56,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
   };
 
   return (
-    <div className="grid gap-10 rounded-md border border-neutral-200 bg-white p-6 md:grid-cols-2 md:p-8">
+    <div className="grid gap-6 rounded-md border border-neutral-200 bg-white p-4 sm:p-6 md:grid-cols-2 md:gap-10 md:p-8">
       <div className="aspect-square overflow-hidden rounded bg-neutral-100">
         {product.thumbnail_url && (
           <img src={product.thumbnail_url} alt={product.name} className="h-full w-full object-cover" />

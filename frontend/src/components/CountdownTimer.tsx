@@ -41,7 +41,7 @@ export function CountdownTimer({ targetIso, serverTimeIso, label, onExpire }: Co
   const pad = (n: number) => String(n).padStart(2, '0');
 
   return (
-    <div className="inline-flex items-center gap-3">
+    <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
       {label && <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-neutral-500">{label}</span>}
       <div className="flex items-center gap-1 font-mono text-sm font-semibold tabular-nums text-neutral-950">
         <span className="rounded border border-neutral-200 bg-white px-2 py-1">{pad(hours)}</span>

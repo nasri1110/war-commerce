@@ -76,7 +76,7 @@ function VerifyOtpInner() {
           placeholder="6 Digit Kode OTP"
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-          className="w-full rounded border border-neutral-300 bg-white px-3 py-3 text-center font-mono text-2xl tracking-[0.5em] text-neutral-950"
+          className="w-full rounded border border-neutral-300 bg-white px-3 py-3 text-center font-mono text-xl sm:text-2xl tracking-[0.35em] sm:tracking-[0.5em] text-neutral-950"
         />
         <button
           type="submit"

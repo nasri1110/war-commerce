@@ -289,12 +289,12 @@ export default function AdminDashboardPage() {
                   )}
 
                   {(order.status === 'paid' || order.status === 'processing') && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
                       <input
                         placeholder="Masukkan Nomor Resi"
                         value={resiInputs[order.id] ?? ''}
                         onChange={(e) => setResiInputs({ ...resiInputs, [order.id]: e.target.value })}
-                        className="rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
+                        className="min-w-0 flex-1 sm:flex-initial rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
                       />
                       <button
                         type="button"
@@ -349,7 +349,7 @@ export default function AdminDashboardPage() {
               onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })}
               className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 required
                 placeholder="SKU Unik"
@@ -430,7 +430,7 @@ export default function AdminDashboardPage() {
                 </option>
               ))}
             </select>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="text-[11px] text-neutral-600">
                 Mulai
                 <input
@@ -507,7 +507,7 @@ export default function AdminDashboardPage() {
                   {formatDateTimeID(ev.start_at)} — {formatDateTimeID(ev.end_at)} • COD: {ev.allow_cod ? 'Ya' : 'Tidak'}
                 </div>
                 {ev.items.map((it) => (
-                  <div key={it.id} className="flex justify-between rounded border border-neutral-200 bg-stone-50 px-3 py-2 text-xs">
+                  <div key={it.id} className="flex flex-wrap justify-between gap-2 rounded border border-neutral-200 bg-stone-50 px-3 py-2 text-xs">
                     <span className="text-neutral-800">
                       {it.product_variant.product.name} ({it.product_variant.name})
                     </span>
