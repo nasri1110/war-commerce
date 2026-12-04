@@ -100,32 +100,34 @@ export default function LoginPage() {
         </button>
       </form>
 
-      <div className="rounded border border-neutral-200 bg-stone-50 p-3.5 text-xs text-neutral-600 space-y-2">
-        <div className="font-semibold text-neutral-800">Akses Cepat Demo (Password: Password123!)</div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => fillDemo('owner@wardrop.test')}
-            className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-800 hover:border-neutral-900"
-          >
-            Owner
-          </button>
-          <button
-            type="button"
-            onClick={() => fillDemo('admin@wardrop.test')}
-            className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-800 hover:border-neutral-900"
-          >
-            Admin
-          </button>
-          <button
-            type="button"
-            onClick={() => fillDemo('buyer@wardrop.test')}
-            className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-800 hover:border-neutral-900"
-          >
-            Buyer
-          </button>
+      {process.env.NEXT_PUBLIC_DEMO_MODE === 'true' && (
+        <div className="rounded border border-neutral-200 bg-stone-50 p-3.5 text-xs text-neutral-600 space-y-2">
+          <div className="font-semibold text-neutral-800">Akses Cepat Demo (Password: Password123!)</div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => fillDemo('owner@wardrop.test')}
+              className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-800 hover:border-neutral-900"
+            >
+              Owner
+            </button>
+            <button
+              type="button"
+              onClick={() => fillDemo('admin@wardrop.test')}
+              className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-800 hover:border-neutral-900"
+            >
+              Admin
+            </button>
+            <button
+              type="button"
+              onClick={() => fillDemo('buyer@wardrop.test')}
+              className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-800 hover:border-neutral-900"
+            >
+              Buyer
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <p className="text-center text-sm text-neutral-500">
         Belum memiliki akun?{' '}

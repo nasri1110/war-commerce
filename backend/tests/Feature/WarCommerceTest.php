@@ -252,6 +252,17 @@ class WarCommerceTest extends TestCase
             ->assertJsonPath('data.status', OrderStatus::Paid->value);
     }
 
+    public function test_simulate_pay_is_rejected_when_simulation_disabled(): void
+    {
+        config(['wardrop.allow_payment_simulation' => false]);
+
+        $buyer = User::factory()->create();
+
+        $this->actingAs($buyer)->postJson('/api/v1/orders/WAR-000000/simulate-pay')
+            ->assertStatus(403)
+            ->assertJsonPath('error_code', 'SIMULATION_DISABLED');
+    }
+
     private function createAddress(User $user)
     {
         return $user->addresses()->create([

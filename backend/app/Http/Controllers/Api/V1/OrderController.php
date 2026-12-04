@@ -39,10 +39,12 @@ class OrderController extends Controller
 
     /**
      * Local/Mock-mode payment settlement helper so QA & client demos can simulate instant QRIS/VA webhook.
+     * Hard-disabled unless ALLOW_PAYMENT_SIMULATION=true AND the environment is local/testing,
+     * so a production deploy can never mark orders as paid through this endpoint.
      */
     public function simulatePay(Request $request, string $orderNumber): JsonResponse
     {
-        if (config('wardrop.payment_driver') !== 'mock' && ! app()->environment(['local', 'testing'])) {
+        if (! config('wardrop.allow_payment_simulation') || ! app()->environment(['local', 'testing'])) {
             throw new ApiException('Simulasi pembayaran hanya tersedia di mode sandbox/mock.', 'SIMULATION_DISABLED', 403);
         }
 

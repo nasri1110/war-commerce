@@ -4,6 +4,10 @@ return [
     'payment_driver' => env('PAYMENT_DRIVER', 'mock'), // 'mock' | 'midtrans'
     'redis_stock_gate' => (bool) env('WARDROP_REDIS_STOCK_GATE', true),
 
+    // Payment simulation (simulate-pay endpoint) is OFF unless explicitly enabled
+    // AND the app runs in local/testing. Never enable this in production.
+    'allow_payment_simulation' => (bool) env('ALLOW_PAYMENT_SIMULATION', false),
+
     'midtrans' => [
         'server_key' => env('MIDTRANS_SERVER_KEY', ''),
         'client_key' => env('MIDTRANS_CLIENT_KEY', ''),

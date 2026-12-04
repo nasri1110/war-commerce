@@ -30,6 +30,12 @@ class DatabaseSeeder extends Seeder
             );
         }
 
+        // Demo accounts, products and events below are for local QA/demo only.
+        // Never seed them in production: the demo passwords are public.
+        if (! app()->environment(['local', 'testing'])) {
+            return;
+        }
+
         // 2. Seed Owner, Admin, and Demo Verified Buyer
         User::query()->updateOrCreate(
             ['email' => 'owner@wardrop.test'],
