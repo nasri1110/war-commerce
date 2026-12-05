@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
-use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\AuditLogService;
@@ -198,11 +197,6 @@ class ProductController extends Controller
         $this->audit->record($request->user(), 'product.deactivated', Product::class, $product->id, ['is_active' => true], ['is_active' => false]);
 
         return $this->success(null, 'Produk dinonaktifkan.');
-    }
-
-    public function categories(): JsonResponse
-    {
-        return $this->success(Category::query()->orderBy('name')->get());
     }
 
     /**
