@@ -33,6 +33,7 @@ class WarApprovalService
         private readonly OrderExpirationService $expirationService,
         private readonly AuditLogService $audit,
         private readonly OrderNotificationService $notifications,
+        private readonly CouponService $couponService,
     ) {}
 
     /**
@@ -223,6 +224,10 @@ class WarApprovalService
             if ($locked->payment) {
                 $locked->payment->update(['status' => PaymentStatus::Cancelled]);
             }
+
+            // Kuota kupon dikonsumsi saat order antrean dibuat; penolakan
+            // mengembalikannya di transaksi yang sama (idempoten).
+            $this->couponService->releaseForOrder($locked);
 
             return $locked->fresh(['items', 'payment']);
         });

@@ -68,7 +68,10 @@ class OrderController extends Controller
             );
         }
 
-        if ($target === OrderStatus::Cancelled || $target === OrderStatus::Expired) {
+        // Rejected (hanya dari PendingApproval) juga lewat releaseOrder
+        // agar pembayaran dibatalkan dan kuota kupon dikembalikan di
+        // transaksi yang sama, konsisten dengan endpoint reject antrean.
+        if ($target === OrderStatus::Cancelled || $target === OrderStatus::Expired || $target === OrderStatus::Rejected) {
             $order = $this->expirationService->releaseOrder($order->id, $target) ?? $order;
 
             // releaseOrder() deliberately refuses to expire an order before

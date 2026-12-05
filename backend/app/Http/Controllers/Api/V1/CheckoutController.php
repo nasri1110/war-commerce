@@ -31,6 +31,7 @@ class CheckoutController extends Controller
             'notes' => ['nullable', 'string', 'max:300'],
             'cart_item_ids' => ['nullable', 'array'],
             'cart_item_ids.*' => ['integer'],
+            'coupon_code' => ['nullable', 'string', 'max:50'],
             'turnstile_token' => ['nullable', 'string', 'max:2048'],
         ]);
 
@@ -64,6 +65,7 @@ class CheckoutController extends Controller
             notes: $validated['notes'] ?? null,
             cartItemIds: $validated['cart_item_ids'] ?? null,
             idempotencyKey: $request->header('Idempotency-Key'),
+            couponCode: $validated['coupon_code'] ?? null,
         );
 
         $message = $order->status === \App\Enums\OrderStatus::PendingApproval

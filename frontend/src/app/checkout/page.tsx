@@ -2,14 +2,14 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, ShieldCheck, Truck } from 'lucide-react';
+import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, ShieldCheck, TicketPercent, Truck, X } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { captchaErrorMessage, turnstileSiteKey } from '@/lib/turnstile';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/TurnstileWidget';
 import { PhoneVerification } from '@/components/PhoneVerification';
 import { useAuth } from '@/context/AuthContext';
-import type { Order, PaymentMethod, ShippingOption, UserAddress } from '@/types/api';
+import type { CouponPreview, Order, PaymentMethod, ShippingOption, UserAddress } from '@/types/api';
 
 const VA_BANKS = [
   { code: 'bca', label: 'BCA Virtual Account' },
@@ -33,6 +33,13 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('qris');
   const [bankCode, setBankCode] = useState<string>('bca');
   const [notes, setNotes] = useState('');
+  // Kupon: nominal diskon selalu dari respons server (/coupons/preview),
+  // tidak pernah dihitung di frontend. Kode terpakai dikirim ulang saat
+  // checkout dan divalidasi + dikonsumsi server di dalam transaksi.
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponPreview | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
   const [shippingLoading, setShippingLoading] = useState(false);
@@ -149,6 +156,41 @@ export default function CheckoutPage() {
     }
   };
 
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim();
+    if (!code || couponLoading) return;
+    setCouponLoading(true);
+    setCouponError(null);
+    try {
+      const res = await apiFetch<CouponPreview>('/coupons/preview', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      });
+      setAppliedCoupon(res.data);
+      setCouponInput(res.data.code);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof ApiError ? err.message : 'Kode kupon tidak dapat dipakai.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError(null);
+  };
+
+  // Isi keranjang berubah setelah kupon diterapkan: angka preview lama
+  // tidak berlaku lagi, minta terapkan ulang agar diskon tetap dari server.
+  useEffect(() => {
+    if (appliedCoupon && cart && cart.subtotal !== appliedCoupon.subtotal) {
+      setAppliedCoupon(null);
+      setCouponError('Isi tas berubah. Terapkan kembali kode kupon untuk menghitung diskon terbaru.');
+    }
+  }, [cart, appliedCoupon]);
+
   const handleCheckout = async () => {
     // Klik ganda / Enter beruntun tidak boleh mengirim checkout dua kali;
     // kunci idempotensi adalah lapis kedua, ini lapis pertamanya.
@@ -188,6 +230,7 @@ export default function CheckoutPage() {
           courier_code: selectedCourier.courier_code,
           courier_service: selectedCourier.courier_service,
           notes: notes || null,
+          ...(appliedCoupon ? { coupon_code: appliedCoupon.code } : {}),
           ...(siteKey ? { turnstile_token: turnstileToken } : {}),
         }),
       });
@@ -246,13 +289,18 @@ export default function CheckoutPage() {
 
   const shippingCost = selectedCourier?.cost ?? 0;
   const subtotal = cart.subtotal;
+  // Diskon + subtotal baru dari server; biaya layanan mengikuti basis
+  // server (subtotal setelah diskon + ongkir). Total akhir yang mengikat
+  // tetap total_amount dari order yang dibuat server.
+  const discountAmount = appliedCoupon?.discount_amount ?? 0;
+  const discountedSubtotal = appliedCoupon?.new_subtotal ?? subtotal;
   const estimatedFee =
     paymentMethod === 'qris'
-      ? Math.round((subtotal + shippingCost) * 0.007)
+      ? Math.round((discountedSubtotal + shippingCost) * 0.007)
       : paymentMethod === 'va'
       ? 4500
       : 0;
-  const grandTotal = subtotal + shippingCost + estimatedFee;
+  const grandTotal = discountedSubtotal + shippingCost + estimatedFee;
   // Rilis mode persetujuan admin: checkout masuk antrean, bukan langsung bayar.
   const isApprovalCheckout = cart.items.some((it) => it.war_event?.checkout_mode === 'approval');
   const codAllowedByCart = !cart.has_war_items || cart.war_allows_cod;
@@ -568,11 +616,67 @@ export default function CheckoutPage() {
             ))}
           </div>
 
+          <div className="space-y-2 border-b border-neutral-200 pb-4">
+            <label htmlFor="coupon-code" className="flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
+              <TicketPercent className="h-3.5 w-3.5" /> Kode Kupon
+            </label>
+            {appliedCoupon ? (
+              <div className="flex items-center justify-between gap-2 rounded border border-emerald-200 bg-emerald-50 px-3 py-2">
+                <span className="text-xs font-medium text-emerald-900">
+                  <span className="font-mono font-semibold">{appliedCoupon.code}</span> terpakai — hemat{' '}
+                  {formatRupiah(appliedCoupon.discount_amount)}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRemoveCoupon}
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-emerald-800 underline hover:text-emerald-950"
+                >
+                  <X className="h-3 w-3" /> Hapus
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  id="coupon-code"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleApplyCoupon();
+                    }
+                  }}
+                  placeholder="Mis. HEMAT10"
+                  aria-label="Kode kupon"
+                  maxLength={50}
+                  className="min-w-0 flex-1 rounded border border-neutral-300 bg-white px-3 py-2 font-mono text-sm uppercase text-neutral-950"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyCoupon}
+                  disabled={couponLoading || !couponInput.trim()}
+                  className="shrink-0 rounded border border-neutral-950 bg-neutral-950 px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40"
+                >
+                  {couponLoading ? 'Memeriksa...' : 'Pakai'}
+                </button>
+              </div>
+            )}
+            {couponError && <p className="text-xs font-medium text-red-700">{couponError}</p>}
+          </div>
+
           <div className="space-y-2 text-sm tabular-nums">
             <div className="flex justify-between text-neutral-500">
               <span>Subtotal Produk</span>
               <span className="text-neutral-950">{formatRupiah(subtotal)}</span>
             </div>
+            {appliedCoupon && (
+              <div className="flex justify-between text-emerald-700">
+                <span>
+                  Diskon <span className="font-mono">({appliedCoupon.code})</span>
+                </span>
+                <span>-{formatRupiah(discountAmount)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-neutral-500">
               <span>Ongkos Kirim</span>
               <span className="text-neutral-950">{formatRupiah(shippingCost)}</span>

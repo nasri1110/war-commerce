@@ -14,6 +14,7 @@ class OrderExpirationService
     public function __construct(
         private readonly WarStockService $warStock,
         private readonly OrderNotificationService $notifications,
+        private readonly CouponService $couponService,
     ) {}
 
     /**
@@ -64,6 +65,10 @@ class OrderExpirationService
                         'raw_webhook_payload' => $webhookPayload ?? $lockedOrder->payment->raw_webhook_payload,
                     ]);
                 }
+
+                // Kuota kupon sudah dikonsumsi saat order antrean dibuat,
+                // jadi harus dikembalikan di transaksi yang sama (idempoten).
+                $this->couponService->releaseForOrder($lockedOrder);
 
                 $transitionedTo = $targetStatus;
 
@@ -128,6 +133,11 @@ class OrderExpirationService
                     'raw_webhook_payload' => $webhookPayload ?? $lockedOrder->payment->raw_webhook_payload,
                 ]);
             }
+
+            // Kembalikan kuota kupon di transaksi yang sama dengan
+            // release stok (idempoten: release ulang tidak mengembalikan
+            // kuota dua kali karena usage sudah terhapus).
+            $this->couponService->releaseForOrder($lockedOrder);
 
             $transitionedTo = $targetStatus;
 

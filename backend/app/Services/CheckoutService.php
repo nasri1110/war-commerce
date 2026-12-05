@@ -8,6 +8,8 @@ use App\Exceptions\ApiException;
 use App\Jobs\ExpireUnpaidOrderJob;
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\Coupon;
+use App\Models\CouponUsage;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\ProductVariant;
@@ -30,6 +32,7 @@ class CheckoutService
         private readonly PaymentService $paymentService,
         private readonly OrderExpirationService $expirationService,
         private readonly OrderNotificationService $notifications,
+        private readonly CouponService $couponService,
     ) {}
 
     public function checkout(
@@ -42,6 +45,7 @@ class CheckoutService
         ?string $notes = null,
         ?array $cartItemIds = null,
         ?string $idempotencyKey = null,
+        ?string $couponCode = null,
     ): Order {
         if ($idempotencyKey !== null && $idempotencyKey !== '') {
             $cachedOrderId = Cache::get($this->idempotencyCacheKey($user->id, $idempotencyKey));
@@ -167,8 +171,22 @@ class CheckoutService
                 $paymentMethod === PaymentMethod::Cod,
             );
 
-            $serviceFee = $this->calculateServiceFee($preliminarySubtotal + $shippingCost, $paymentMethod);
-            $preliminaryTotal = $preliminarySubtotal + $shippingCost + $serviceFee;
+            // Estimasi diskon kupon (tanpa lock) hanya untuk pemeriksaan
+            // awal COD agar batas maksimum COD menilai total setelah
+            // diskon. Validasi otoritatif + konsumsi kuota tetap terjadi
+            // di dalam transaksi checkout dengan lockForUpdate.
+            $normalizedCouponCode = $this->couponService->normalizeCode($couponCode);
+            $preliminaryDiscount = 0;
+            if ($normalizedCouponCode !== null) {
+                $preliminaryCoupon = Coupon::query()->where('code', $normalizedCouponCode)->first();
+                if ($preliminaryCoupon) {
+                    $preliminaryDiscount = $this->couponService->calculateDiscount($preliminaryCoupon, $preliminarySubtotal);
+                }
+            }
+
+            // Service fee dihitung dari (subtotal - diskon + ongkir).
+            $serviceFee = $this->calculateServiceFee($preliminarySubtotal - $preliminaryDiscount + $shippingCost, $paymentMethod);
+            $preliminaryTotal = $preliminarySubtotal - $preliminaryDiscount + $shippingCost + $serviceFee;
 
             if ($paymentMethod === PaymentMethod::Cod) {
                 $this->validateCodGuardrails($user, $warEvent, $preliminaryTotal);
@@ -207,6 +225,7 @@ class CheckoutService
                 $courierService,
                 $shippingCost,
                 $notes,
+                $normalizedCouponCode,
             ): Order {
                 if ($isApprovalMode) {
                     // Satu pembeli hanya boleh punya satu order yang menunggu
@@ -323,8 +342,40 @@ class CheckoutService
                     ];
                 }
 
-                $serviceFee = $this->calculateServiceFee($subtotal + $shippingCost, $paymentMethod);
-                $totalAmount = $subtotal + $shippingCost + $serviceFee;
+                // Kupon divalidasi + dikonsumsi di dalam transaksi yang
+                // sama dengan reserve stok. Baris kupon dikunci
+                // (lockForUpdate) setelah lock stok agar urutan lock
+                // konsisten antar-checkout. Kuota dikonsumsi saat order
+                // dibuat — termasuk mode persetujuan admin (order masih
+                // pending_approval) — dan dikembalikan bila order
+                // dibatalkan/kedaluwarsa/ditolak.
+                $discountAmount = 0;
+                $lockedCoupon = null;
+                if ($normalizedCouponCode !== null) {
+                    $lockedCoupon = Coupon::query()
+                        ->where('code', $normalizedCouponCode)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $lockedCoupon) {
+                        throw new ApiException('Kode kupon tidak ditemukan.', 'COUPON_NOT_FOUND', 422);
+                    }
+
+                    $hasWarItems = $cartItems->contains(fn (CartItem $item): bool => $item->war_event_item_id !== null);
+                    $discountAmount = $this->couponService->validateAndCalculate(
+                        $lockedCoupon,
+                        $user,
+                        $subtotal,
+                        $hasWarItems,
+                    );
+                }
+
+                // Total = subtotal - diskon + ongkir + service fee, dengan
+                // service fee dihitung dari (subtotal - diskon + ongkir).
+                // Charge gateway memakai total_amount ini (sudah setelah
+                // diskon) lewat PaymentService::chargePendingPayment.
+                $serviceFee = $this->calculateServiceFee($subtotal - $discountAmount + $shippingCost, $paymentMethod);
+                $totalAmount = $subtotal - $discountAmount + $shippingCost + $serviceFee;
 
                 $timeoutMinutes = $warEvent
                     ? $warEvent->payment_timeout_minutes
@@ -339,6 +390,9 @@ class CheckoutService
                     'order_number' => $this->generateOrderNumber($warEvent !== null),
                     'user_id' => $user->id,
                     'war_event_id' => $warEvent?->id,
+                    'coupon_id' => $lockedCoupon?->id,
+                    'coupon_code' => $lockedCoupon?->code,
+                    'discount_amount' => $discountAmount,
                     'shipping_address_snapshot' => $address->toSnapshot(),
                     'courier_code' => strtolower($courierCode),
                     'courier_service' => strtoupper($courierService),
@@ -356,6 +410,16 @@ class CheckoutService
 
                 foreach ($orderLines as $line) {
                     $order->items()->create($line);
+                }
+
+                if ($lockedCoupon !== null) {
+                    $lockedCoupon->increment('used_count');
+                    CouponUsage::create([
+                        'coupon_id' => $lockedCoupon->id,
+                        'user_id' => $user->id,
+                        'order_id' => $order->id,
+                        'discount_amount' => $discountAmount,
+                    ]);
                 }
 
                 // Clear checked-out cart items
