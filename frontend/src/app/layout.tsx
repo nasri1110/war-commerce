@@ -10,8 +10,18 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'WarDrop — Curated Limited Release',
+  title: {
+    default: 'WarDrop — Curated Limited Release',
+    template: '%s — WarDrop',
+  },
   description: 'Platform rilis terbatas dan katalog pilihan dengan reservasi stok instan.',
+  openGraph: {
+    title: 'WarDrop — Curated Limited Release',
+    description: 'Platform rilis terbatas dan katalog pilihan dengan reservasi stok instan.',
+    siteName: 'WarDrop',
+    locale: 'id_ID',
+    type: 'website',
+  },
   icons: {
     icon: '/favicon.svg',
   },
