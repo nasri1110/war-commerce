@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   SearchX,
   ShoppingBag,
@@ -20,6 +21,7 @@ import {
   TicketPercent,
   Trash2,
   Truck,
+  Undo2,
   UserCheck,
   Users,
   UserX,
@@ -38,8 +40,18 @@ import {
   type VariantForm,
 } from '@/lib/productForm';
 import { buildCouponPayload, formatCouponValue, getCouponStatus } from '@/lib/coupon';
+import {
+  canRefund,
+  describeRefundMethod,
+  formatRefundAccount,
+  getRefundAccount,
+  needsRefundAccount,
+  needsRefundChoice,
+  refundMethodLabel,
+} from '@/lib/refund';
 import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
+import { RefundBadge } from '@/components/RefundBadge';
 import { AdminReviewsPanel } from '@/components/AdminReviewsPanel';
 import {
   Badge,
@@ -438,6 +450,28 @@ export default function AdminDashboardPage() {
       setError(err instanceof ApiError ? err.message : 'Gagal mengubah status.');
     }
     });
+
+  // Pesanan yang menunggu konfirmasi refund lewat modal.
+  const [refundTarget, setRefundTarget] = useState<Order | null>(null);
+
+  const confirmRefundOrder = () => {
+    const target = refundTarget;
+    if (!target) return;
+    return withBusy(async () => {
+    setError(null);
+    setFeedback(null);
+    try {
+      await apiFetch(`/admin/orders/${target.id}/refund`, { method: 'POST' });
+      setFeedback(
+        `Refund pesanan ${target.order_number} sebesar ${formatRupiah(target.total_amount)} mulai diproses.`,
+      );
+      setRefundTarget(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal memproses refund.');
+    }
+    });
+  };
 
   const handleShipOrder = (orderId: number) =>
     withBusy(async () => {
@@ -1031,12 +1065,31 @@ export default function AdminDashboardPage() {
                         Resi: <span className="font-mono font-medium text-neutral-800">{order.tracking_number}</span>
                       </p>
                     )}
+                    {order.refund_status && order.refund_status !== 'none' && (
+                      <p className="mt-1 text-xs text-neutral-500">
+                        Refund{' '}
+                        <span className="font-medium tabular-nums text-neutral-800">
+                          {formatRupiah(order.refund_amount ?? order.total_amount)}
+                        </span>{' '}
+                        • {refundMethodLabel(order.refund_method)}
+                        {getRefundAccount(order) && <> • {formatRefundAccount(getRefundAccount(order))}</>}
+                        {order.refund_status === 'completed' && order.refunded_at && (
+                          <> • {formatDateTimeID(order.refunded_at)}</>
+                        )}
+                        {order.refund_status === 'failed' && order.refund_failure_reason && (
+                          <>
+                            {' '}• <span className="font-medium text-red-700">Gagal: {order.refund_failure_reason}</span>
+                          </>
+                        )}
+                      </p>
+                    )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="font-display text-base font-semibold tabular-nums text-neutral-950">
                       {formatRupiah(order.total_amount)}
                     </span>
                     <StatusBadge status={order.status} />
+                    <RefundBadge status={order.refund_status} />
                   </div>
                 </div>
 
@@ -1101,6 +1154,30 @@ export default function AdminDashboardPage() {
                     >
                       <Ban className="h-3.5 w-3.5" strokeWidth={2} />
                       Batalkan & Pulihkan Stok
+                    </Button>
+                  )}
+
+                  {canRefund(order) && order.refund_status !== 'failed' && (
+                    <Button
+                      size="sm"
+                      variant="dangerSoft"
+                      onClick={() => setRefundTarget(order)}
+                      disabled={busy}
+                    >
+                      <Undo2 className="h-3.5 w-3.5" strokeWidth={2} />
+                      {order.refund_status === 'pending' ? 'Proses Refund' : 'Refund'}
+                    </Button>
+                  )}
+
+                  {canRefund(order) && order.refund_status === 'failed' && (
+                    <Button
+                      size="sm"
+                      variant="dangerSoft"
+                      onClick={() => setRefundTarget(order)}
+                      disabled={busy}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
+                      Coba Refund Lagi
                     </Button>
                   )}
                 </div>
@@ -2293,6 +2370,61 @@ export default function AdminDashboardPage() {
         onConfirm={confirmDeleteCoupon}
         onClose={() => setCouponToDelete(null)}
       />
+
+      <ConfirmModal
+        open={refundTarget !== null}
+        title={
+          refundTarget?.refund_status === 'failed'
+            ? `Coba refund lagi pesanan ${refundTarget.order_number}?`
+            : `Refund pesanan ${refundTarget?.order_number ?? ''}?`
+        }
+        description="Dana yang sudah dibayar pembeli akan dikembalikan penuh. Pesanan yang sudah di-refund tidak dapat dikirim lagi."
+        confirmLabel={refundTarget?.refund_status === 'failed' ? 'Ya, Coba Refund Lagi' : 'Ya, Proses Refund'}
+        busy={busy}
+        onConfirm={confirmRefundOrder}
+        onClose={() => setRefundTarget(null)}
+      >
+        {refundTarget && (
+          <dl className="mt-4 space-y-2 rounded-2xl border border-neutral-200/90 bg-stone-50/80 p-4 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-neutral-500">Nominal refund</dt>
+              <dd className="font-display font-semibold tabular-nums text-neutral-950">
+                {formatRupiah(refundTarget.total_amount)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-neutral-500">Metode bayar pesanan</dt>
+              <dd className="font-medium text-neutral-900">{refundTarget.payment_method.toUpperCase()}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-neutral-500">Metode refund</dt>
+              <dd className="text-right font-medium text-neutral-900">{describeRefundMethod(refundTarget)}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-neutral-500">Rekening tujuan</dt>
+              <dd className="text-right font-medium text-neutral-900">
+                {formatRefundAccount(getRefundAccount(refundTarget))}
+              </dd>
+            </div>
+            {(needsRefundAccount(refundTarget) || needsRefundChoice(refundTarget)) && (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                Pembeli belum melengkapi data refund (rekening tujuan / pilihan jalur COD). Server akan menolak
+                pemrosesan sampai data tersebut diisi pembeli dari halaman pesanan mereka.
+              </p>
+            )}
+            {refundTarget.refund_status === 'failed' && refundTarget.refund_failure_reason && (
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-neutral-500">Kegagalan sebelumnya</dt>
+                <dd className="text-right font-medium text-red-700">{refundTarget.refund_failure_reason}</dd>
+              </div>
+            )}
+            <p className="border-t border-neutral-200/80 pt-2 text-xs leading-relaxed text-neutral-500">
+              Stok produk dan kuota rilis dari pesanan ini akan dikembalikan agar dapat dijual kembali. Untuk refund
+              VA/COD, pembeli mungkin perlu mengisi rekening tujuan atau memilih saldo toko sebelum dana terkirim.
+            </p>
+          </dl>
+        )}
+      </ConfirmModal>
 
       {rejectTarget !== null && (
         <div

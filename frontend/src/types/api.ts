@@ -1,5 +1,5 @@
 export type UserRole = 'owner' | 'admin' | 'user';
-export type PaymentMethod = 'qris' | 'va' | 'cod';
+export type PaymentMethod = 'qris' | 'va' | 'cod' | 'store_credit';
 export type OrderStatus =
   | 'pending_approval'
   | 'pending_payment'
@@ -12,6 +12,38 @@ export type OrderStatus =
   | 'rejected';
 
 export type WarCheckoutMode = 'direct' | 'approval';
+
+export type RefundStatus = 'none' | 'pending' | 'processing' | 'completed' | 'failed';
+
+/** Metode pengembalian dana: gateway (QRIS/VA), transfer manual, atau saldo toko. */
+export type RefundMethod = 'gateway' | 'manual_transfer' | 'store_credit';
+
+/** Rekening tujuan refund; nomor rekening datang termasking dari server. */
+export interface RefundAccount {
+  bank: string;
+  account_number: string;
+  account_name: string;
+}
+
+export type WalletTransactionType = 'credit' | 'debit';
+
+export interface WalletTransaction {
+  id: number;
+  type: WalletTransactionType;
+  /** Nominal selalu positif; arah transaksi ditentukan `type`. */
+  amount: number;
+  description: string;
+  /** Saldo setelah transaksi (bila server menyertakannya). */
+  balance_after?: number | null;
+  order_number?: string | null;
+  created_at: string;
+}
+
+/** Respons GET /wallet: saldo saat ini + riwayat transaksi terpaginasi. */
+export interface Wallet {
+  balance: number;
+  transactions: WalletTransaction[];
+}
 
 export interface User {
   id: number;
@@ -263,6 +295,20 @@ export interface Order {
   coupon_id?: number | null;
   coupon_code?: string | null;
   discount_amount?: number;
+  /** Saldo toko yang dipakai untuk membayar pesanan ini (0 bila tidak memakai). */
+  store_credit_used?: number;
+  refund_status?: RefundStatus;
+  refund_amount?: number | null;
+  refund_method?: RefundMethod | null;
+  refund_reference?: string | null;
+  refunded_at?: string | null;
+  refund_account?: RefundAccount | null;
+  /** Rekening tujuan refund sebagai field datar dari API (nomor termasking ****1234). */
+  refund_account_bank?: string | null;
+  refund_account_number_masked?: string | null;
+  refund_account_name?: string | null;
+  /** Alasan kegagalan refund terakhir (hanya tampil saat refund_status = failed). */
+  refund_failure_reason?: string | null;
   payment_method: PaymentMethod;
   status: OrderStatus;
   tracking_number: string | null;

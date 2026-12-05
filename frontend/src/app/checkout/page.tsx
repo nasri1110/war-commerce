@@ -2,9 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, ShieldCheck, TicketPercent, Truck, X } from 'lucide-react';
+import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, ShieldCheck, TicketPercent, Truck, Wallet, X } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
+import { computeStoreCreditPreview, normalizeWalletResponse } from '@/lib/refund';
 import { captchaErrorMessage, turnstileSiteKey } from '@/lib/turnstile';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/TurnstileWidget';
 import { PhoneVerification } from '@/components/PhoneVerification';
@@ -40,6 +41,11 @@ export default function CheckoutPage() {
   const [appliedCoupon, setAppliedCoupon] = useState<CouponPreview | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
+  // Saldo toko: saldo berasal dari server (GET /wallet). Opsi pemakaian hanya
+  // tampil bila saldo > 0; nominal terpakai dihitung server saat checkout,
+  // total akhir yang mengikat tetap total_amount pesanan dari server.
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [useStoreCredit, setUseStoreCredit] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
   const [shippingLoading, setShippingLoading] = useState(false);
@@ -101,6 +107,24 @@ export default function CheckoutPage() {
       loadAddresses();
     }
   }, [user, isLoading, router, loadAddresses]);
+
+  // Saldo toko dimuat sekali; kegagalan memuat hanya menyembunyikan opsi
+  // pemakaian saldo, tidak menghalangi checkout.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    apiFetch<unknown>('/wallet?per_page=5')
+      .then((res) => {
+        if (cancelled) return;
+        setWalletBalance(normalizeWalletResponse(res.data, res.meta.pagination ?? null).wallet.balance);
+      })
+      .catch(() => {
+        if (!cancelled) setWalletBalance(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     if (!selectedAddressId || !cart || cart.items.length === 0) return;
@@ -231,6 +255,7 @@ export default function CheckoutPage() {
           courier_service: selectedCourier.courier_service,
           notes: notes || null,
           ...(appliedCoupon ? { coupon_code: appliedCoupon.code } : {}),
+          ...(useStoreCredit ? { use_store_credit: true } : {}),
           ...(siteKey ? { turnstile_token: turnstileToken } : {}),
         }),
       });
@@ -301,6 +326,10 @@ export default function CheckoutPage() {
       ? 4500
       : 0;
   const grandTotal = discountedSubtotal + shippingCost + estimatedFee;
+  // Preview saldo toko dari saldo server; sisa tagihan di bawah adalah
+  // estimasi tampilan — nominal final dipotong server saat checkout.
+  const storeCreditPreview = computeStoreCreditPreview(walletBalance ?? 0, grandTotal);
+  const payableTotal = useStoreCredit ? storeCreditPreview.remaining : grandTotal;
   // Rilis mode persetujuan admin: checkout masuk antrean, bukan langsung bayar.
   const isApprovalCheckout = cart.items.some((it) => it.war_event?.checkout_mode === 'approval');
   const codAllowedByCart = !cart.has_war_items || cart.war_allows_cod;
@@ -664,6 +693,40 @@ export default function CheckoutPage() {
             {couponError && <p className="text-xs font-medium text-red-700">{couponError}</p>}
           </div>
 
+          {walletBalance !== null && walletBalance > 0 && (
+            <div className="space-y-2 border-b border-neutral-200 pb-4">
+              <label className="flex cursor-pointer items-center justify-between gap-3" htmlFor="use-store-credit">
+                <span className="flex items-center gap-2 text-xs font-semibold text-neutral-700">
+                  <input
+                    id="use-store-credit"
+                    type="checkbox"
+                    checked={useStoreCredit}
+                    onChange={(e) => setUseStoreCredit(e.target.checked)}
+                    className="h-4 w-4 rounded border-neutral-300 accent-neutral-950"
+                  />
+                  <Wallet className="h-3.5 w-3.5" /> Pakai Saldo Toko
+                </span>
+                <span className="text-xs tabular-nums text-neutral-500">
+                  Saldo: <span className="font-semibold text-neutral-900">{formatRupiah(walletBalance)}</span>
+                </span>
+              </label>
+              {useStoreCredit && (
+                <p className="text-xs tabular-nums text-neutral-600">
+                  Saldo dipakai:{' '}
+                  <span className="font-semibold text-emerald-700">{formatRupiah(storeCreditPreview.applied)}</span>
+                  {storeCreditPreview.fullyCovered ? (
+                    <> — seluruh tagihan tertutup saldo toko.</>
+                  ) : (
+                    <>
+                      {' '}• Sisa dibayar via metode terpilih:{' '}
+                      <span className="font-semibold text-neutral-950">{formatRupiah(storeCreditPreview.remaining)}</span>
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="space-y-2 text-sm tabular-nums">
             <div className="flex justify-between text-neutral-500">
               <span>Subtotal Produk</span>
@@ -685,10 +748,22 @@ export default function CheckoutPage() {
               <span>Biaya Layanan</span>
               <span className="text-neutral-950">{formatRupiah(estimatedFee)}</span>
             </div>
+            {useStoreCredit && storeCreditPreview.applied > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>Saldo Toko Dipakai</span>
+                <span>-{formatRupiah(storeCreditPreview.applied)}</span>
+              </div>
+            )}
             <div className="flex justify-between border-t border-neutral-200 pt-3 text-base font-bold">
               <span>Total Tagihan</span>
-              <span className="text-neutral-950">{formatRupiah(grandTotal)}</span>
+              <span className="text-neutral-950">{formatRupiah(payableTotal)}</span>
             </div>
+            {useStoreCredit && storeCreditPreview.fullyCovered && (
+              <div className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
+                Saldo toko menutup seluruh tagihan — Anda tidak perlu membayar via gateway. Pesanan langsung diproses
+                setelah Anda menekan tombol Buat Pesanan.
+              </div>
+            )}
           </div>
 
           {siteKey && (

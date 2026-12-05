@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { Button } from './Button';
 
@@ -13,6 +13,8 @@ interface ConfirmModalProps {
   busy?: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /** Detail terstruktur opsional di bawah deskripsi (mis. rincian refund). */
+  children?: ReactNode;
 }
 
 /** Modal konfirmasi untuk tindakan destruktif — pengganti window.confirm. */
@@ -25,6 +27,7 @@ export function ConfirmModal({
   busy = false,
   onConfirm,
   onClose,
+  children,
 }: ConfirmModalProps) {
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -68,6 +71,7 @@ export function ConfirmModal({
         </span>
         <h2 className="mt-4 font-display text-lg font-semibold tracking-tight text-neutral-950">{title}</h2>
         <p className="mt-1.5 text-sm leading-relaxed text-neutral-500">{description}</p>
+        {children}
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button ref={cancelButtonRef} variant="secondary" onClick={onClose} disabled={busy}>
             {cancelLabel}

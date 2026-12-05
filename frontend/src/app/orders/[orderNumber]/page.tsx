@@ -10,6 +10,8 @@ import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { StatusBadge } from '@/components/StatusBadge';
+import { RefundBadge } from '@/components/RefundBadge';
+import { RefundPanel } from '@/components/RefundPanel';
 import { OrderTimeline } from '@/components/OrderTimeline';
 import { ReviewForm } from '@/components/ReviewForm';
 import type { Order, Review } from '@/types/api';
@@ -54,7 +56,15 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
   useEffect(() => {
     // Polling juga saat menunggu persetujuan admin: begitu di-approve,
     // instruksi pembayaran harus langsung muncul tanpa refresh manual.
-    if (!order || (order.status !== 'pending_payment' && order.status !== 'pending_approval')) return;
+    // Polling yang sama berlaku selama refund menunggu/diproses agar
+    // status pengembalian dana selalu segar.
+    const refundInProgress =
+      order?.refund_status === 'pending' || order?.refund_status === 'processing';
+    if (
+      !order ||
+      (order.status !== 'pending_payment' && order.status !== 'pending_approval' && !refundInProgress)
+    )
+      return;
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadOrder();
@@ -128,7 +138,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
           <p className="mt-1 text-xs text-neutral-500">Dibuat pada {formatDateTimeID(order.created_at)}</p>
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          <StatusBadge status={order.status} />
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={order.status} />
+            <RefundBadge status={order.refund_status} />
+          </div>
           {order.status === 'pending_payment' && order.expires_at && (
             <CountdownTimer targetIso={order.expires_at} serverTimeIso={serverTime} label="Batas bayar" onExpire={loadOrder} />
           )}
@@ -140,6 +153,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
       )}
 
       <OrderTimeline order={order} />
+
+      {/* Pengembalian Dana (Refund) */}
+      <RefundPanel
+        order={order}
+        onChanged={(updated) => {
+          if (updated) {
+            setOrder(updated);
+          } else {
+            loadOrder();
+          }
+        }}
+      />
 
       {/* Menunggu Persetujuan Admin */}
       {order.status === 'pending_approval' && (
@@ -309,6 +334,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
               <span>Biaya Layanan</span>
               <span>{formatRupiah(order.service_fee)}</span>
             </div>
+            {(order.store_credit_used ?? 0) > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>Saldo Toko Dipakai</span>
+                <span>-{formatRupiah(order.store_credit_used ?? 0)}</span>
+              </div>
+            )}
             <div className="flex justify-between border-t border-neutral-100 pt-2 text-base font-bold text-neutral-950">
               <span>Total</span>
               <span>{formatRupiah(order.total_amount)}</span>

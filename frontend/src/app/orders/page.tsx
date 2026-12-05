@@ -7,6 +7,7 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
+import { RefundBadge } from '@/components/RefundBadge';
 import type { Order } from '@/types/api';
 
 export default function OrdersPage() {
@@ -77,7 +78,10 @@ export default function OrdersPage() {
                   <span className="font-mono text-sm font-semibold text-neutral-950">{order.order_number}</span>
                   <span className="ml-3 text-xs text-neutral-500">{formatDateTimeID(order.created_at)}</span>
                 </div>
-                <StatusBadge status={order.status} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={order.status} />
+                  <RefundBadge status={order.refund_status} />
+                </div>
               </div>
 
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -88,6 +92,12 @@ export default function OrdersPage() {
                   {formatRupiah(order.total_amount)} • <span className="uppercase text-xs text-neutral-500">{order.payment_method}</span>
                 </div>
               </div>
+
+              {(order.store_credit_used ?? 0) > 0 && (
+                <p className="mt-1.5 text-xs tabular-nums text-emerald-700">
+                  Termasuk saldo toko dipakai: {formatRupiah(order.store_credit_used ?? 0)}
+                </p>
+              )}
             </Link>
           ))}
         </div>
