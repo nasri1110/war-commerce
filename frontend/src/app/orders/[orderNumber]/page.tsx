@@ -10,7 +10,9 @@ import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { StatusBadge } from '@/components/StatusBadge';
-import type { Order } from '@/types/api';
+import { OrderTimeline } from '@/components/OrderTimeline';
+import { ReviewForm } from '@/components/ReviewForm';
+import type { Order, Review } from '@/types/api';
 
 export default function OrderDetailPage({ params }: { params: Promise<{ orderNumber: string }> }) {
   const { orderNumber } = use(params);
@@ -20,6 +22,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
   const [serverTime, setServerTime] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [simulating, setSimulating] = useState(false);
+  const [myReviews, setMyReviews] = useState<Record<number, Review>>({});
   const [error, setError] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadingRef = useRef(false);
@@ -59,6 +62,27 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
     }, 5000);
     return () => clearInterval(id);
   }, [order, loadOrder]);
+
+  // Ulasan saya untuk item pesanan ini (hanya relevan setelah dikirim).
+  const refreshMyReviews = useCallback(async () => {
+    if (!order) return;
+    const ids = order.items.map((item) => item.id).join(',');
+    if (!ids) return;
+    try {
+      const res = await apiFetch<{ data: Review[] }>(`/reviews/mine?order_item_ids=${ids}&per_page=100`);
+      const map: Record<number, Review> = {};
+      for (const review of res.data.data ?? []) map[review.order_item_id] = review;
+      setMyReviews(map);
+    } catch {
+      // Gagal memuat ulasan lama tidak boleh menghalangi halaman pesanan.
+    }
+  }, [order]);
+
+  useEffect(() => {
+    if (order && (order.status === 'shipped' || order.status === 'completed')) {
+      refreshMyReviews();
+    }
+  }, [order, refreshMyReviews]);
 
   useEffect(() => {
     return () => {
@@ -115,6 +139,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
         <div className="rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>
       )}
 
+      <OrderTimeline order={order} />
+
       {/* Menunggu Persetujuan Admin */}
       {order.status === 'pending_approval' && (
         <div className="rounded-md border border-violet-200 bg-violet-50 p-6 space-y-3">
@@ -137,21 +163,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
             ) : null}
             . Anda belum perlu membayar — instruksi pembayaran dan batas waktu bayar akan muncul di halaman ini
             setelah admin menyetujui pesanan Anda. Halaman ini memperbarui status secara otomatis.
-          </p>
-        </div>
-      )}
-
-      {/* Ditolak Admin */}
-      {order.status === 'rejected' && (
-        <div className="rounded-md border border-red-200 bg-red-50 p-6 space-y-2">
-          <h2 className="text-base font-semibold text-red-900">Pesanan Ditolak Admin</h2>
-          <p className="text-sm text-red-800">
-            Maaf, pesanan Anda tidak disetujui untuk rilis ini sehingga tidak dapat dilanjutkan ke pembayaran.
-            {order.rejection_reason ? (
-              <>
-                {' '}Alasan: <strong>{order.rejection_reason}</strong>
-              </>
-            ) : null}
           </p>
         </div>
       )}
@@ -259,15 +270,37 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
           <h3 className="text-xs font-semibold text-neutral-500">Rincian Item & Biaya</h3>
           <div className="space-y-2 border-b border-neutral-100 pb-3 text-sm">
             {order.items.map((item) => (
-              <div key={item.id} className="flex justify-between">
-                <span className="text-neutral-700">
-                  {item.product_name_snapshot} ({item.variant_name_snapshot}) × {item.qty}
-                </span>
-                <span className="font-medium tabular-nums text-neutral-950">{formatRupiah(item.line_total)}</span>
+              <div key={item.id} className="space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-neutral-700">
+                    {item.product_name_snapshot} ({item.variant_name_snapshot}) × {item.qty}
+                  </span>
+                  <span className="font-medium tabular-nums text-neutral-950">{formatRupiah(item.line_total)}</span>
+                </div>
+                {(order.status === 'shipped' || order.status === 'completed') && (
+                  <ReviewForm
+                    orderItemId={item.id}
+                    productName={item.product_name_snapshot}
+                    existingReview={myReviews[item.id] ?? null}
+                    onChanged={refreshMyReviews}
+                  />
+                )}
               </div>
             ))}
           </div>
           <div className="space-y-1 text-sm tabular-nums">
+            <div className="flex justify-between text-neutral-500">
+              <span>Subtotal</span>
+              <span>{formatRupiah(order.subtotal)}</span>
+            </div>
+            {(order.discount_amount ?? 0) > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>
+                  Diskon{order.coupon_code ? <> <span className="font-mono">({order.coupon_code})</span></> : null}
+                </span>
+                <span>-{formatRupiah(order.discount_amount ?? 0)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-neutral-500">
               <span>Ongkir</span>
               <span>{formatRupiah(order.shipping_cost)}</span>

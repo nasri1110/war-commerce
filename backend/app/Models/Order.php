@@ -15,6 +15,9 @@ class Order extends Model
         'order_number',
         'user_id',
         'war_event_id',
+        'coupon_id',
+        'coupon_code',
+        'discount_amount',
         'shipping_address_snapshot',
         'courier_code',
         'courier_service',
@@ -42,6 +45,7 @@ class Order extends Model
             'subtotal' => 'integer',
             'service_fee' => 'integer',
             'total_amount' => 'integer',
+            'discount_amount' => 'integer',
             'payment_method' => PaymentMethod::class,
             'status' => OrderStatus::class,
             'expires_at' => 'datetime',
@@ -50,6 +54,27 @@ class Order extends Model
             'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Pencatatan timeline terpusat: setiap order yang dibuat dan setiap
+     * perubahan status lewat Eloquent dicatat ke order_status_histories.
+     * Semua jalur perubahan status (CheckoutService, PaymentService,
+     * OrderExpirationService, WarApprovalService, Admin\OrderController)
+     * memakai Order::create / $order->update, jadi event ini menangkap
+     * semuanya tanpa mengubah masing-masing service.
+     */
+    protected static function booted(): void
+    {
+        static::created(function (Order $order): void {
+            OrderStatusHistory::recordTransition($order, $order->created_at);
+        });
+
+        static::updated(function (Order $order): void {
+            if ($order->wasChanged('status')) {
+                OrderStatusHistory::recordTransition($order);
+            }
+        });
     }
 
     public function user(): BelongsTo
@@ -70,5 +95,22 @@ class Order extends Model
     public function payment(): HasOne
     {
         return $this->hasOne(Payment::class)->latestOfMany();
+    }
+
+    public function coupon(): BelongsTo
+    {
+        return $this->belongsTo(Coupon::class);
+    }
+
+    public function couponUsage(): HasOne
+    {
+        return $this->hasOne(CouponUsage::class);
+    }
+
+    public function statusHistories(): HasMany
+    {
+        return $this->hasMany(OrderStatusHistory::class)
+            ->orderBy('created_at')
+            ->orderBy('id');
     }
 }

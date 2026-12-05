@@ -79,6 +79,51 @@ export interface Product {
   is_active: boolean;
   variants: ProductVariant[];
   images?: ProductImage[];
+  /** Ringkasan ulasan visible (hanya pada detail produk). */
+  review_summary?: ReviewSummary;
+}
+
+export interface ReviewSummary {
+  average: number | null;
+  count: number;
+  distribution: Record<string, number>;
+}
+
+export interface PublicReview {
+  id: number;
+  rating: number;
+  body: string | null;
+  image_url: string | null;
+  buyer_name: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface Review {
+  id: number;
+  user_id: number;
+  product_id: number;
+  order_item_id: number;
+  rating: number;
+  body: string | null;
+  image_url: string | null;
+  status: 'visible' | 'hidden';
+  product?: { id: number; name: string; slug: string } | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AdminReview {
+  id: number;
+  rating: number;
+  body: string | null;
+  image_url: string | null;
+  status: 'visible' | 'hidden';
+  order_item_id: number;
+  user: { id: number; name: string; email: string } | null;
+  product: { id: number; name: string; slug: string } | null;
+  created_at: string | null;
+  updated_at: string | null;
 }
 
 export interface WarEventItem {
@@ -195,6 +240,12 @@ export interface OrderItemRecord {
   line_total: number;
 }
 
+export interface OrderTimelineEntry {
+  status: OrderStatus;
+  /** ISO timestamp saat status tersebut mulai berlaku. */
+  at: string | null;
+}
+
 export interface Order {
   id: number;
   order_number: string;
@@ -209,12 +260,17 @@ export interface Order {
   subtotal: number;
   service_fee: number;
   total_amount: number;
+  coupon_id?: number | null;
+  coupon_code?: string | null;
+  discount_amount?: number;
   payment_method: PaymentMethod;
   status: OrderStatus;
   tracking_number: string | null;
   notes: string | null;
   rejection_reason?: string | null;
   approval_queue_position?: number;
+  /** Riwayat transisi status terurut kronologis (hanya pada detail pesanan pembeli). */
+  timeline?: OrderTimelineEntry[];
   expires_at: string | null;
   paid_at: string | null;
   shipped_at: string | null;
@@ -289,4 +345,61 @@ export interface AuditLogRecord {
   ip_address: string | null;
   created_at: string;
   actor: { id: number; name: string; email: string; role: UserRole } | null;
+}
+
+export interface WishlistProductSummary {
+  id: number;
+  name: string;
+  slug: string;
+  thumbnail_url: string | null;
+  is_active: boolean;
+  category?: Category | null;
+  /** Harga varian aktif termurah; null bila tidak ada varian aktif. */
+  min_price: number | null;
+  /** Total stok varian aktif. */
+  total_stock: number;
+  variants: Array<{
+    id: number;
+    name: string;
+    price: number;
+    stock_regular: number;
+    is_active: boolean;
+  }>;
+}
+
+export interface WishlistItem {
+  id: number;
+  product_id: number;
+  created_at: string | null;
+  product: WishlistProductSummary;
+}
+
+export type CouponType = 'percent' | 'fixed';
+export type CouponAppliesTo = 'all' | 'regular_only';
+
+export interface Coupon {
+  id: number;
+  code: string;
+  type: CouponType;
+  value: number;
+  min_purchase: number;
+  max_discount: number | null;
+  quota: number | null;
+  used_count: number;
+  per_user_limit: number | null;
+  starts_at: string | null;
+  expires_at: string | null;
+  is_active: boolean;
+  applies_to: CouponAppliesTo;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CouponPreview {
+  valid: boolean;
+  code: string;
+  discount_amount: number;
+  subtotal: number;
+  new_subtotal: number;
+  message: string;
 }

@@ -48,7 +48,80 @@ class OrderController extends Controller
             $order->setAttribute('approval_queue_position', $position);
         }
 
+        // Timeline pelacakan untuk pembeli: riwayat transisi status
+        // terurut kronologis. Field lama tidak berubah; tracking_number,
+        // courier_code, dan courier_service adalah kolom order yang
+        // memang sudah ikut terkirim.
+        $timeline = $order->statusHistories()
+            ->get()
+            ->map(fn ($history): array => [
+                'status' => $history->status instanceof OrderStatus
+                    ? $history->status->value
+                    : (string) $history->status,
+                'at' => $history->created_at?->toISOString(),
+            ])
+            ->values()
+            ->all();
+
+        // Order lama yang somehow belum punya riwayat (mis. dibuat lewat
+        // jalur non-Eloquent sebelum backfill berjalan) tetap mendapat
+        // timeline dari kolom timestamp yang tersimpan.
+        if ($timeline === []) {
+            $timeline = $this->fallbackTimeline($order);
+        }
+
+        $order->setAttribute('timeline', $timeline);
+
         return $this->success($order);
+    }
+
+    /**
+     * Timeline cadangan dari kolom timestamp order, dipakai hanya bila
+     * order belum punya baris order_status_histories sama sekali.
+     *
+     * @return list<array{status: string, at: string|null}>
+     */
+    private function fallbackTimeline(Order $order): array
+    {
+        // Status awal diturunkan seperti di CheckoutService: antrean
+        // persetujuan (termasuk yang akhirnya ditolak) mulai dari
+        // pending_approval, COD langsung processing, sisanya
+        // pending_payment.
+        $initial = match (true) {
+            in_array($order->status, [OrderStatus::PendingApproval, OrderStatus::Rejected], true) => OrderStatus::PendingApproval,
+            $order->payment_method?->value === 'cod' => OrderStatus::Processing,
+            default => OrderStatus::PendingPayment,
+        };
+
+        $entries = [
+            ['status' => $initial->value, 'at' => $order->created_at?->toISOString()],
+        ];
+
+        if ($order->paid_at !== null) {
+            $entries[] = ['status' => OrderStatus::Paid->value, 'at' => $order->paid_at->toISOString()];
+        }
+        if ($order->shipped_at !== null) {
+            $entries[] = ['status' => OrderStatus::Shipped->value, 'at' => $order->shipped_at->toISOString()];
+        }
+        if ($order->completed_at !== null) {
+            $entries[] = ['status' => OrderStatus::Completed->value, 'at' => $order->completed_at->toISOString()];
+        }
+        if ($order->cancelled_at !== null) {
+            $entries[] = ['status' => OrderStatus::Cancelled->value, 'at' => $order->cancelled_at->toISOString()];
+        }
+
+        if (in_array($order->status, [OrderStatus::Expired, OrderStatus::Rejected, OrderStatus::Cancelled], true)
+            && ! in_array($order->status->value, array_column($entries, 'status'), true)) {
+            $entries[] = ['status' => $order->status->value, 'at' => $order->updated_at?->toISOString()];
+        }
+
+        usort($entries, fn (array $a, array $b): int => strcmp((string) $a['at'], (string) $b['at']));
+
+        return array_values(array_filter(
+            $entries,
+            fn (array $entry, int $index): bool => $index === 0 || $entry['status'] !== $entries[$index - 1]['status'],
+            ARRAY_FILTER_USE_BOTH,
+        ));
     }
 
     /**
