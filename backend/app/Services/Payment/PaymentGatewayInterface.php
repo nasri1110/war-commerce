@@ -23,5 +23,22 @@ interface PaymentGatewayInterface
      */
     public function charge(Order $order, PaymentMethod $method, ?string $bankCode = null): array;
 
+    /**
+     * Refund an order through the gateway.
+     *
+     * @param  array{bank: string, account_number: string, account_name: string}|null  $bankAccount
+     *         Rekening tujuan pembeli; wajib untuk refund VA, null untuk
+     *         QRIS (dana kembali ke sumber asal).
+     * @return array{
+     *   gateway: string,
+     *   refund_id: string,
+     *   status: string,
+     *   raw_payload: array
+     * }
+     *
+     * @throws \App\Exceptions\ApiException bila gateway menolak/gagal.
+     */
+    public function refund(Order $order, int $amount, ?array $bankAccount = null): array;
+
     public function verifyWebhookSignature(array $payload): bool;
 }

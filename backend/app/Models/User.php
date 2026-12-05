@@ -40,6 +40,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_cod_blocked' => 'boolean',
             'is_active' => 'boolean',
+            'store_credit_balance' => 'integer',
         ];
     }
 
@@ -66,5 +67,10 @@ class User extends Authenticatable
     public function wishlists(): HasMany
     {
         return $this->hasMany(Wishlist::class);
+    }
+
+    public function walletTransactions(): HasMany
+    {
+        return $this->hasMany(WalletTransaction::class);
     }
 }

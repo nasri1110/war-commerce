@@ -15,6 +15,7 @@ class OrderExpirationService
         private readonly WarStockService $warStock,
         private readonly OrderNotificationService $notifications,
         private readonly CouponService $couponService,
+        private readonly WalletService $wallet,
     ) {}
 
     /**
@@ -69,6 +70,10 @@ class OrderExpirationService
                 // Kuota kupon sudah dikonsumsi saat order antrean dibuat,
                 // jadi harus dikembalikan di transaksi yang sama (idempoten).
                 $this->couponService->releaseForOrder($lockedOrder);
+
+                // Saldo toko juga sudah terdebit saat order antrean
+                // dibuat; kembalikan dengan pola idempoten yang sama.
+                $this->wallet->releaseForOrder($lockedOrder);
 
                 $transitionedTo = $targetStatus;
 
@@ -138,6 +143,11 @@ class OrderExpirationService
             // release stok (idempoten: release ulang tidak mengembalikan
             // kuota dua kali karena usage sudah terhapus).
             $this->couponService->releaseForOrder($lockedOrder);
+
+            // Kembalikan saldo toko yang dipakai checkout (idempoten:
+            // hanya sisa debit bersih yang dikembalikan; refund yang
+            // sudah completed sudah mengkreditkannya lebih dulu).
+            $this->wallet->releaseForOrder($lockedOrder);
 
             $transitionedTo = $targetStatus;
 

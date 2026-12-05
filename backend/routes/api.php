@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\V1\Owner\AnalyticsController;
 use App\Http\Controllers\Api\V1\Owner\AuditLogController;
 use App\Http\Controllers\Api\V1\Owner\SettingController;
 use App\Http\Controllers\Api\V1\ShippingController;
+use App\Http\Controllers\Api\V1\WalletController;
 use App\Http\Controllers\Api\V1\WebhookController;
 use App\Http\Controllers\Api\V1\WishlistController;
 use Illuminate\Support\Facades\Route;
@@ -92,6 +93,11 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
     Route::get('/orders', [OrderController::class, 'index']);
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
     Route::post('/orders/{orderNumber}/simulate-pay', [OrderController::class, 'simulatePay']);
+    Route::post('/orders/{orderNumber}/refund-account', [OrderController::class, 'refundAccount']);
+    Route::post('/orders/{orderNumber}/refund-choice', [OrderController::class, 'refundChoice']);
+
+    // Saldo toko (store credit) pembeli
+    Route::get('/wallet', [WalletController::class, 'index']);
 
     // Notifikasi in-app (hanya milik user login)
     Route::get('/notifications', [NotificationController::class, 'index']);
@@ -141,6 +147,7 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
         Route::post('/orders/{id}/reject', [AdminWarApprovalController::class, 'reject']);
         Route::patch('/orders/{id}/status', [AdminOrderController::class, 'updateStatus']);
         Route::post('/orders/{id}/ship', [AdminOrderController::class, 'ship']);
+        Route::post('/orders/{id}/refund', [AdminOrderController::class, 'refund']);
 
         Route::get('/users', [AdminUserController::class, 'index']);
         Route::patch('/users/{id}/cod-block', [AdminUserController::class, 'toggleCodBlock']);

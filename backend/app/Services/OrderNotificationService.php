@@ -10,6 +10,7 @@ use App\Notifications\AdminNewApprovalQueue;
 use App\Notifications\BuyerOrderApproved;
 use App\Notifications\BuyerOrderExpired;
 use App\Notifications\BuyerOrderPaid;
+use App\Notifications\BuyerOrderRefund;
 use App\Notifications\BuyerOrderRejected;
 use App\Notifications\BuyerOrderShipped;
 use Illuminate\Notifications\Notification;
@@ -64,6 +65,20 @@ class OrderNotificationService
     public function notifyBuyerShipped(Order $order): void
     {
         $this->notifyBuyer('order_shipped', $order, new BuyerOrderShipped($order));
+    }
+
+    /**
+     * Setiap perubahan status refund (processing/completed/failed)
+     * dikirim in-app ke pembeli; email hanya saat completed (diatur
+     * di BuyerOrderRefund::via).
+     */
+    public function notifyBuyerRefund(Order $order): void
+    {
+        $this->notifyBuyer(
+            'order_refund_'.$order->refund_status->value,
+            $order,
+            new BuyerOrderRefund($order),
+        );
     }
 
     private function notifyBuyer(string $event, Order $order, Notification $notification): void

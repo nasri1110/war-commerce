@@ -35,13 +35,34 @@ class PaymentService
      */
     public function createPendingForOrder(Order $order, PaymentMethod $method, ?string $bankCode = null): Payment
     {
+        // Nominal record pembayaran adalah sisa sesudah saldo toko
+        // dipakai (amountDue), bukan total_amount penuh.
+        $amountDue = $order->amountDue();
+
+        // Lunas penuh dengan saldo toko: tidak ada charge gateway/COD.
+        // Order antrean persetujuan tetap pending (stok belum
+        // di-reserve; status Paid baru diberikan saat admin approve).
+        if ($amountDue === 0 && (int) $order->store_credit_used > 0) {
+            $isApprovalQueue = $order->status === OrderStatus::PendingApproval;
+
+            return Payment::create([
+                'order_id' => $order->id,
+                'gateway' => 'store_credit',
+                'external_id' => 'SC-'.$order->order_number,
+                'payment_type' => PaymentMethod::StoreCredit->value,
+                'amount' => 0,
+                'status' => $isApprovalQueue ? PaymentStatus::Pending : PaymentStatus::Paid,
+                'paid_at' => $isApprovalQueue ? null : now(),
+            ]);
+        }
+
         if ($method === PaymentMethod::Cod) {
             return Payment::create([
                 'order_id' => $order->id,
                 'gateway' => 'cod',
                 'external_id' => 'COD-'.$order->order_number,
                 'payment_type' => PaymentMethod::Cod->value,
-                'amount' => $order->total_amount,
+                'amount' => $amountDue,
                 'status' => PaymentStatus::CodPending,
             ]);
         }
@@ -52,7 +73,7 @@ class PaymentService
             'external_id' => null,
             'payment_type' => $method->value,
             'bank_code' => $bankCode,
-            'amount' => $order->total_amount,
+            'amount' => $amountDue,
             'status' => PaymentStatus::Pending,
             'expires_at' => $order->expires_at,
         ]);
@@ -125,6 +146,15 @@ class PaymentService
 
         $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
 
+        // Notifikasi refund gateway: diteruskan ke RefundService yang
+        // menangani secara idempoten (signature sudah diverifikasi di
+        // atas dengan pola yang sama seperti webhook pembayaran).
+        // Di-resolve lazy lewat app() agar tidak ada dependensi
+        // melingkar PaymentService <-> RefundService.
+        if (in_array($transactionStatus, ['refund', 'partial_refund'], true)) {
+            return app(\App\Services\RefundService::class)->handleGatewayRefundWebhook($order, $payload);
+        }
+
         if (in_array($transactionStatus, ['settlement', 'capture'], true) && $fraudStatus === 'accept') {
             $this->assertWebhookAmountMatches($order, $payload);
 
@@ -152,9 +182,9 @@ class PaymentService
     }
 
     /**
-     * A settlement webhook must pay exactly the order total. Anything else is
-     * rejected so a tampered or mismatched notification can never mark an
-     * order as paid.
+     * A settlement webhook must pay exactly the amount due (order total
+     * minus store credit used). Anything else is rejected so a tampered
+     * or mismatched notification can never mark an order as paid.
      */
     private function assertWebhookAmountMatches(Order $order, array $payload): void
     {
@@ -165,10 +195,10 @@ class PaymentService
             throw new ApiException('Nominal pembayaran tidak ditemukan pada notifikasi.', 'AMOUNT_MISSING', 422);
         }
 
-        if ((int) round((float) $grossAmount) !== (int) $order->total_amount) {
+        if ((int) round((float) $grossAmount) !== $order->amountDue()) {
             Log::warning('Midtrans webhook rejected: amount mismatch.', [
                 'order_id' => $order->order_number,
-                'expected' => (int) $order->total_amount,
+                'expected' => $order->amountDue(),
                 'received' => (int) round((float) $grossAmount),
             ]);
             throw new ApiException('Nominal pembayaran tidak sesuai dengan total pesanan.', 'AMOUNT_MISMATCH', 422);

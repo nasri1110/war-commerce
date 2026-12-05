@@ -4,6 +4,9 @@ namespace App\Models;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\RefundMethod;
+use App\Enums\RefundStatus;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -11,6 +14,19 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Order extends Model
 {
+    /**
+     * Nomor rekening refund utuh tidak pernah diserialisasi ke API;
+     * yang tampil hanya refund_account_number_masked (4 digit terakhir).
+     * Kode internal tetap bisa membaca atribut mentahnya untuk panggilan
+     * gateway / transfer manual.
+     *
+     * @var list<string>
+     */
+    protected $hidden = ['refund_account_number'];
+
+    /** @var list<string> */
+    protected $appends = ['refund_account_number_masked'];
+
     protected $fillable = [
         'order_number',
         'user_id',
@@ -18,6 +34,7 @@ class Order extends Model
         'coupon_id',
         'coupon_code',
         'discount_amount',
+        'store_credit_used',
         'shipping_address_snapshot',
         'courier_code',
         'courier_service',
@@ -27,6 +44,15 @@ class Order extends Model
         'total_amount',
         'payment_method',
         'status',
+        'refund_status',
+        'refund_amount',
+        'refund_method',
+        'refund_reference',
+        'refunded_at',
+        'refund_account_bank',
+        'refund_account_number',
+        'refund_account_name',
+        'refund_failure_reason',
         'tracking_number',
         'notes',
         'rejection_reason',
@@ -46,14 +72,43 @@ class Order extends Model
             'service_fee' => 'integer',
             'total_amount' => 'integer',
             'discount_amount' => 'integer',
+            'store_credit_used' => 'integer',
+            'refund_amount' => 'integer',
             'payment_method' => PaymentMethod::class,
             'status' => OrderStatus::class,
+            'refund_status' => RefundStatus::class,
+            'refund_method' => RefundMethod::class,
             'expires_at' => 'datetime',
             'paid_at' => 'datetime',
             'shipped_at' => 'datetime',
             'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'refunded_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Sisa yang ditagih lewat gateway/COD sesudah saldo toko dipakai:
+     * total_amount - store_credit_used (tidak pernah negatif). Inilah
+     * nominal charge gateway, nominal Payment, dan nominal yang harus
+     * cocok pada webhook settlement.
+     */
+    public function amountDue(): int
+    {
+        return max(0, (int) $this->total_amount - (int) $this->store_credit_used);
+    }
+
+    protected function refundAccountNumberMasked(): Attribute
+    {
+        return Attribute::get(function (): ?string {
+            $number = (string) ($this->attributes['refund_account_number'] ?? '');
+
+            if ($number === '') {
+                return null;
+            }
+
+            return '****'.substr($number, -4);
+        });
     }
 
     /**

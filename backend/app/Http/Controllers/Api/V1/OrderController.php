@@ -3,19 +3,25 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\OrderStatus;
+use App\Enums\RefundMethod;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\Payment\PaymentService;
+use App\Services\RefundService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(private readonly PaymentService $paymentService) {}
+    public function __construct(
+        private readonly PaymentService $paymentService,
+        private readonly RefundService $refundService,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -122,6 +128,56 @@ class OrderController extends Controller
             fn (array $entry, int $index): bool => $index === 0 || $entry['status'] !== $entries[$index - 1]['status'],
             ARRAY_FILTER_USE_BOTH,
         ));
+    }
+
+    /**
+     * Pembeli mengisi rekening tujuan refund untuk order sendiri
+     * (VA, atau COD yang memilih transfer manual). Nomor rekening
+     * hanya tampil termasking (****1234) pada respons API.
+     */
+    public function refundAccount(Request $request, string $orderNumber): JsonResponse
+    {
+        $validated = $request->validate([
+            'bank' => ['required', 'string', 'max:50'],
+            'account_number' => ['required', 'string', 'regex:/^[0-9][0-9\s-]{4,28}[0-9]$/'],
+            'account_name' => ['required', 'string', 'min:3', 'max:100'],
+        ]);
+
+        $order = $request->user()
+            ->orders()
+            ->where('order_number', $orderNumber)
+            ->firstOrFail();
+
+        $updated = $this->refundService->submitRefundAccount($request->user(), $order, $validated);
+
+        return $this->success($updated, 'Rekening tujuan refund disimpan.');
+    }
+
+    /**
+     * Pembeli COD memilih jalur refund sebelum admin memproses:
+     * manual_transfer (ke rekening) atau store_credit (saldo toko).
+     */
+    public function refundChoice(Request $request, string $orderNumber): JsonResponse
+    {
+        $validated = $request->validate([
+            'choice' => ['required', 'string', Rule::in([
+                RefundMethod::ManualTransfer->value,
+                RefundMethod::StoreCredit->value,
+            ])],
+        ]);
+
+        $order = $request->user()
+            ->orders()
+            ->where('order_number', $orderNumber)
+            ->firstOrFail();
+
+        $updated = $this->refundService->submitRefundChoice(
+            $request->user(),
+            $order,
+            RefundMethod::from($validated['choice']),
+        );
+
+        return $this->success($updated, 'Pilihan jalur refund disimpan.');
     }
 
     /**

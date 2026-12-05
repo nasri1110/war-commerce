@@ -34,6 +34,7 @@ class WarApprovalService
         private readonly AuditLogService $audit,
         private readonly OrderNotificationService $notifications,
         private readonly CouponService $couponService,
+        private readonly WalletService $wallet,
     ) {}
 
     /**
@@ -132,15 +133,28 @@ class WarApprovalService
                 }
 
                 $isCod = $locked->payment_method === PaymentMethod::Cod;
-                $expiresAt = $isCod ? null : now()->addMinutes($this->resolveTimeoutMinutes($locked));
+                // Lunas penuh dengan saldo toko: tidak ada sisa yang
+                // ditagih, order langsung Paid tanpa charge/timer.
+                $paidByStoreCredit = $locked->amountDue() === 0 && (int) $locked->store_credit_used > 0;
+                $expiresAt = ($isCod || $paidByStoreCredit)
+                    ? null
+                    : now()->addMinutes($this->resolveTimeoutMinutes($locked));
 
                 $locked->update([
-                    'status' => $isCod ? OrderStatus::Processing : OrderStatus::PendingPayment,
+                    'status' => $paidByStoreCredit
+                        ? OrderStatus::Paid
+                        : ($isCod ? OrderStatus::Processing : OrderStatus::PendingPayment),
                     'expires_at' => $expiresAt,
+                    'paid_at' => $paidByStoreCredit ? now() : $locked->paid_at,
                 ]);
 
                 if ($locked->payment) {
-                    $locked->payment->update(['expires_at' => $expiresAt]);
+                    $paymentUpdates = ['expires_at' => $expiresAt];
+                    if ($paidByStoreCredit) {
+                        $paymentUpdates['status'] = PaymentStatus::Paid;
+                        $paymentUpdates['paid_at'] = now();
+                    }
+                    $locked->payment->update($paymentUpdates);
                 }
 
                 return $locked->fresh(['items', 'payment', 'warEvent']);
@@ -149,7 +163,8 @@ class WarApprovalService
             // Charge gateway setelah commit, pola yang sama dengan checkout
             // direct. Bila gagal, order dibatalkan dan stok dikembalikan
             // agar tidak ada reserve yang nyangkut setengah jalan.
-            if ($approved->payment_method !== PaymentMethod::Cod) {
+            // Order lunas penuh dengan saldo toko tidak di-charge.
+            if ($approved->payment_method !== PaymentMethod::Cod && $approved->amountDue() > 0) {
                 try {
                     $bankCode = $approved->payment?->bank_code;
                     $this->paymentService->chargePendingPayment($approved, $approved->payment_method, $bankCode);
@@ -224,6 +239,10 @@ class WarApprovalService
             if ($locked->payment) {
                 $locked->payment->update(['status' => PaymentStatus::Cancelled]);
             }
+
+            // Saldo toko yang dipakai checkout antrean dikembalikan
+            // dengan pola idempoten yang sama seperti kuota kupon.
+            $this->wallet->releaseForOrder($locked);
 
             // Kuota kupon dikonsumsi saat order antrean dibuat; penolakan
             // mengembalikannya di transaksi yang sama (idempoten).

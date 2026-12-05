@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Services\AuditLogService;
 use App\Services\OrderExpirationService;
 use App\Services\OrderNotificationService;
+use App\Services\RefundService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,7 @@ class OrderController extends Controller
         private readonly OrderExpirationService $expirationService,
         private readonly AuditLogService $audit,
         private readonly OrderNotificationService $notifications,
+        private readonly RefundService $refundService,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -115,6 +117,32 @@ class OrderController extends Controller
         );
 
         return $this->success($order->fresh(['items', 'payment']), 'Status pesanan diperbarui.');
+    }
+
+    /**
+     * Proses refund order lunas yang belum dikirim. Kegagalan gateway
+     * mengembalikan order berstatus refund failed (HTTP 200) agar
+     * admin bisa retry lewat endpoint yang sama.
+     */
+    public function refund(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:300'],
+            'refund_reference' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $order = $this->refundService->process(
+            $id,
+            $request->user(),
+            $validated['reason'] ?? null,
+            $validated['refund_reference'] ?? null,
+        );
+
+        $message = $order->refund_status === \App\Enums\RefundStatus::Failed
+            ? 'Refund gagal diproses gateway. Coba lagi nanti.'
+            : 'Refund berhasil diproses.';
+
+        return $this->success($order, $message);
     }
 
     public function ship(Request $request, int $id): JsonResponse

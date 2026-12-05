@@ -74,6 +74,11 @@ class BuyerOrderApproved extends Notification implements ShouldQueue
     private function message(): string
     {
         if ($this->order->expires_at === null) {
+            // Lunas penuh dengan saldo toko: tidak ada yang perlu dibayar lagi.
+            if ($this->order->payment_method === \App\Enums\PaymentMethod::StoreCredit) {
+                return "Pesanan {$this->order->order_number} disetujui admin dan sudah lunas dengan saldo toko Anda.";
+            }
+
             // COD: tidak ada timer bayar, pembayaran saat barang tiba.
             return "Pesanan {$this->order->order_number} disetujui admin. Siapkan pembayaran tunai (COD) saat barang tiba.";
         }

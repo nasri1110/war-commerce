@@ -33,6 +33,7 @@ class CheckoutService
         private readonly OrderExpirationService $expirationService,
         private readonly OrderNotificationService $notifications,
         private readonly CouponService $couponService,
+        private readonly WalletService $wallet,
     ) {}
 
     public function checkout(
@@ -46,6 +47,7 @@ class CheckoutService
         ?array $cartItemIds = null,
         ?string $idempotencyKey = null,
         ?string $couponCode = null,
+        bool $useStoreCredit = false,
     ): Order {
         if ($idempotencyKey !== null && $idempotencyKey !== '') {
             $cachedOrderId = Cache::get($this->idempotencyCacheKey($user->id, $idempotencyKey));
@@ -226,6 +228,7 @@ class CheckoutService
                 $shippingCost,
                 $notes,
                 $normalizedCouponCode,
+                $useStoreCredit,
             ): Order {
                 if ($isApprovalMode) {
                     // Satu pembeli hanya boleh punya satu order yang menunggu
@@ -382,9 +385,28 @@ class CheckoutService
                     : (int) $this->settings->get('payment_timeout_minutes', 15);
 
                 $isCod = $paymentMethod === PaymentMethod::Cod;
+
+                // Saldo toko dipakai di dalam transaksi yang sama dengan
+                // reserve stok + kupon. Baris user dikunci setelah lock
+                // stok/kupon agar urutan lock konsisten; nominal yang
+                // dipakai adalah min(saldo, total) sehingga saldo tidak
+                // pernah minus walau dua checkout berjalan bersamaan
+                // (checkout per user juga sudah diserialkan Cache lock).
+                $storeCreditUsed = 0;
+                if ($useStoreCredit && $totalAmount > 0) {
+                    /** @var User $lockedUser */
+                    $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+                    $storeCreditUsed = min((int) $lockedUser->store_credit_balance, $totalAmount);
+                }
+
+                $amountDue = $totalAmount - $storeCreditUsed;
+                $paidByStoreCredit = $storeCreditUsed > 0 && $amountDue === 0;
+
                 // Mode persetujuan admin: batas bayar belum berjalan — timer
                 // baru dimulai saat admin approve (WarApprovalService).
-                $expiresAt = ($isCod || $isApprovalMode) ? null : now()->addMinutes($timeoutMinutes);
+                $expiresAt = ($isCod || $isApprovalMode || $paidByStoreCredit)
+                    ? null
+                    : now()->addMinutes($timeoutMinutes);
 
                 $order = Order::create([
                     'order_number' => $this->generateOrderNumber($warEvent !== null),
@@ -393,6 +415,7 @@ class CheckoutService
                     'coupon_id' => $lockedCoupon?->id,
                     'coupon_code' => $lockedCoupon?->code,
                     'discount_amount' => $discountAmount,
+                    'store_credit_used' => $storeCreditUsed,
                     'shipping_address_snapshot' => $address->toSnapshot(),
                     'courier_code' => strtolower($courierCode),
                     'courier_service' => strtoupper($courierService),
@@ -400,13 +423,29 @@ class CheckoutService
                     'subtotal' => $subtotal,
                     'service_fee' => $serviceFee,
                     'total_amount' => $totalAmount,
-                    'payment_method' => $paymentMethod,
+                    // Lunas penuh dengan saldo dicatat sebagai metode
+                    // store_credit; sebagian tetap metode pilihan pembeli
+                    // (sisa ditagih lewat metode itu).
+                    'payment_method' => $paidByStoreCredit ? PaymentMethod::StoreCredit : $paymentMethod,
                     'status' => $isApprovalMode
                         ? OrderStatus::PendingApproval
-                        : ($isCod ? OrderStatus::Processing : OrderStatus::PendingPayment),
+                        : ($paidByStoreCredit
+                            ? OrderStatus::Paid
+                            : ($isCod ? OrderStatus::Processing : OrderStatus::PendingPayment)),
                     'notes' => $notes,
                     'expires_at' => $expiresAt,
+                    'paid_at' => ($paidByStoreCredit && ! $isApprovalMode) ? now() : null,
                 ]);
+
+                if ($storeCreditUsed > 0) {
+                    $this->wallet->debit(
+                        $user,
+                        $storeCreditUsed,
+                        \App\Enums\WalletTransactionType::Checkout,
+                        $order,
+                        'Pembayaran pesanan '.$order->order_number.' dengan saldo toko',
+                    );
+                }
 
                 foreach ($orderLines as $line) {
                     $order->items()->create($line);
@@ -436,7 +475,8 @@ class CheckoutService
             // Mode persetujuan admin tidak charge apa pun di sini; charge
             // dibuat saat admin approve. Record pembayaran pending sudah
             // dibuat di dalam transaksi (menyimpan metode + bank pilihan).
-            if (! $isApprovalMode && $paymentMethod !== PaymentMethod::Cod) {
+            // Order lunas penuh dengan saldo toko juga tidak di-charge.
+            if (! $isApprovalMode && $paymentMethod !== PaymentMethod::Cod && $order->amountDue() > 0) {
                 try {
                     $this->paymentService->chargePendingPayment($order, $paymentMethod, $bankCode);
                     $order->load('payment');
@@ -467,6 +507,13 @@ class CheckoutService
             // jadi kegagalan notifikasi tidak menggagalkan checkout.
             if ($isApprovalMode) {
                 $this->notifications->notifyAdminsNewApproval($order);
+            }
+
+            // Lunas penuh dengan saldo toko (mode direct): beri tahu
+            // pembeli pembayaran diterima, pola yang sama seperti
+            // PaymentService::markAsPaid.
+            if (! $isApprovalMode && $order->status === OrderStatus::Paid) {
+                $this->notifications->notifyBuyerPaid($order);
             }
 
             return $order;
@@ -532,6 +579,10 @@ class CheckoutService
             PaymentMethod::Qris => (int) round($baseAmount * ((float) $this->settings->get('service_fee_qris_percent', 0.7) / 100)),
             PaymentMethod::Va => (int) $this->settings->get('service_fee_va_flat', 4500),
             PaymentMethod::Cod => 0,
+            // Tidak pernah dipilih pembeli di checkout (fee dihitung dari
+            // metode pilihan sebelum saldo diterapkan); case ini hanya
+            // menjaga match tetap exhaustif.
+            PaymentMethod::StoreCredit => 0,
         };
     }
 

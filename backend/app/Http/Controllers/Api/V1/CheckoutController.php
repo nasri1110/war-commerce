@@ -24,7 +24,13 @@ class CheckoutController extends Controller
     {
         $validated = $request->validate([
             'address_id' => ['required', 'integer'],
-            'payment_method' => ['required', Rule::enum(PaymentMethod::class)],
+            // store_credit bukan pilihan input pembeli: ia hanya ditulis
+            // server bila saldo menutup penuh total (use_store_credit).
+            'payment_method' => ['required', 'string', Rule::in([
+                PaymentMethod::Qris->value,
+                PaymentMethod::Va->value,
+                PaymentMethod::Cod->value,
+            ])],
             'bank_code' => ['required_if:payment_method,va', 'nullable', 'string', Rule::in(config('wardrop.supported_va_banks', []))],
             'courier_code' => ['required', 'string', 'max:30'],
             'courier_service' => ['required', 'string', 'max:50'],
@@ -32,6 +38,7 @@ class CheckoutController extends Controller
             'cart_item_ids' => ['nullable', 'array'],
             'cart_item_ids.*' => ['integer'],
             'coupon_code' => ['nullable', 'string', 'max:50'],
+            'use_store_credit' => ['sometimes', 'boolean'],
             'turnstile_token' => ['nullable', 'string', 'max:2048'],
         ]);
 
@@ -66,6 +73,7 @@ class CheckoutController extends Controller
             cartItemIds: $validated['cart_item_ids'] ?? null,
             idempotencyKey: $request->header('Idempotency-Key'),
             couponCode: $validated['coupon_code'] ?? null,
+            useStoreCredit: (bool) ($validated['use_store_credit'] ?? false),
         );
 
         $message = $order->status === \App\Enums\OrderStatus::PendingApproval

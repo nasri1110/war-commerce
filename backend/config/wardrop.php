@@ -6,6 +6,11 @@ return [
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
 
     'payment_driver' => env('PAYMENT_DRIVER', 'mock'), // 'mock' | 'midtrans'
+
+    // Simulasi kegagalan refund pada MockPaymentGateway (untuk QA/test
+    // jalur refund_status=failed + retry admin). Hanya berpengaruh saat
+    // payment_driver=mock; tidak pernah aktif di driver midtrans.
+    'mock_refund_should_fail' => (bool) env('MOCK_REFUND_SHOULD_FAIL', false),
     'redis_stock_gate' => (bool) env('WARDROP_REDIS_STOCK_GATE', true),
 
     // Payment simulation (simulate-pay endpoint) is OFF unless explicitly enabled

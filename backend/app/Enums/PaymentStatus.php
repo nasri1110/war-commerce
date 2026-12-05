@@ -10,4 +10,5 @@ enum PaymentStatus: string
     case Expired = 'expired';
     case Cancelled = 'cancelled';
     case Failed = 'failed';
+    case Refunded = 'refunded';
 }
