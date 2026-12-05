@@ -13,9 +13,9 @@ trait ApiResponse
      * and the page counters are mirrored into `meta.pagination` so
      * the frontend does not have to dig them out of the paginator.
      */
-    protected function paginated(LengthAwarePaginator $paginator, string $message = 'OK'): JsonResponse
+    protected function paginated(LengthAwarePaginator $paginator, string $message = 'OK', array $extraMeta = []): JsonResponse
     {
-        return $this->success($paginator, $message, 200, [
+        return $this->success($paginator, $message, 200, array_merge([
             'pagination' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),
@@ -24,7 +24,7 @@ trait ApiResponse
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
             ],
-        ]);
+        ], $extraMeta));
     }
 
     protected function success(

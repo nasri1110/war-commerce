@@ -183,7 +183,18 @@ class PaymentService
                 return $order->fresh(['items', 'payment']);
             }
 
-            if (in_array($order->status, [OrderStatus::Expired, OrderStatus::Cancelled], true)) {
+            // Order antrean persetujuan belum punya charge gateway; tidak
+            // boleh ditandai lunas lewat webhook/simulasi sebelum admin
+            // approve (approve-lah yang me-reserve stok + membuat charge).
+            if ($order->status === OrderStatus::PendingApproval) {
+                throw new ApiException(
+                    'Pesanan masih menunggu persetujuan admin dan belum dapat dibayar.',
+                    'ORDER_PENDING_APPROVAL',
+                    409,
+                );
+            }
+
+            if (in_array($order->status, [OrderStatus::Expired, OrderStatus::Cancelled, OrderStatus::Rejected], true)) {
                 throw new ApiException(
                     'Pesanan sudah kedaluwarsa atau dibatalkan sebelumnya.',
                     'ORDER_ALREADY_CLOSED',

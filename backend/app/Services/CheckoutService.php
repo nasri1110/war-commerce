@@ -115,6 +115,22 @@ class CheckoutService
                 throw new ApiException('Sesi War belum dimulai atau sudah berakhir.', 'WAR_NOT_ACTIVE', 422);
             }
 
+            // Mode persetujuan admin: checkout tidak me-reserve stok dan tidak
+            // charge pembayaran — order masuk antrean pending_approval dan
+            // stok/charge baru terjadi saat admin approve (WarApprovalService).
+            $isApprovalMode = $warEvent !== null && $warEvent->isApprovalMode();
+
+            if ($isApprovalMode && $cartItems->contains(fn (CartItem $item): bool => $item->war_event_item_id === null)) {
+                // Item reguler akan mengunci stok katalog selama order menunggu
+                // persetujuan yang waktunya tidak pasti; rilis persetujuan
+                // admin hanya boleh berisi item rilis itu sendiri.
+                throw new ApiException(
+                    'Checkout rilis persetujuan admin hanya dapat berisi item rilis. Pisahkan produk reguler ke checkout terpisah.',
+                    'APPROVAL_WAR_ONLY',
+                    422,
+                );
+            }
+
             // Compute weight & preliminary subtotal to validate COD rules before locking stock
             $totalWeightGram = 0;
             $preliminarySubtotal = 0;
@@ -141,8 +157,10 @@ class CheckoutService
                 $this->validateCodGuardrails($user, $warEvent, $preliminaryTotal);
             }
 
-            // Layer 2: Fast-fail Redis atomic stock reservation for war items
-            foreach ($cartItems as $cartItem) {
+            // Layer 2: Fast-fail Redis atomic stock reservation for war items.
+            // Mode persetujuan admin melewati layer ini: stok war tidak
+            // di-reserve saat masuk antrean, baru saat admin approve.
+            foreach ($isApprovalMode ? [] : $cartItems as $cartItem) {
                 if ($cartItem->war_event_item_id !== null) {
                     $ok = $this->warStock->reserve($cartItem->war_event_item_id, $cartItem->qty);
                     if (! $ok) {
@@ -165,6 +183,7 @@ class CheckoutService
                 $address,
                 $cartItems,
                 $warEvent,
+                $isApprovalMode,
                 $paymentMethod,
                 $bankCode,
                 $courierCode,
@@ -172,6 +191,25 @@ class CheckoutService
                 $shippingCost,
                 $notes,
             ): Order {
+                if ($isApprovalMode) {
+                    // Satu pembeli hanya boleh punya satu order yang menunggu
+                    // persetujuan per event war; CO ulang ditolak rapi (bukan
+                    // menggandakan antrean). Dicek di dalam transaksi agar
+                    // dua submit bersamaan tidak lolos berdua.
+                    $alreadyQueued = Order::query()
+                        ->where('user_id', $user->id)
+                        ->where('war_event_id', $warEvent->id)
+                        ->where('status', OrderStatus::PendingApproval->value)
+                        ->exists();
+
+                    if ($alreadyQueued) {
+                        throw new ApiException(
+                            'Anda sudah berada di antrean persetujuan untuk rilis ini. Pantau status pesanan Anda.',
+                            'ALREADY_IN_QUEUE',
+                            409,
+                        );
+                    }
+                }
                 $subtotal = 0;
                 $orderLines = [];
 
@@ -188,7 +226,7 @@ class CheckoutService
                             throw new ApiException('Sesi War sudah berakhir.', 'WAR_NOT_ACTIVE', 422);
                         }
 
-                        if ($lockedWarItem->remaining_stock < $cartItem->qty) {
+                        if (! $isApprovalMode && $lockedWarItem->remaining_stock < $cartItem->qty) {
                             throw new ApiException('Stok War tidak mencukupi.', 'OUT_OF_STOCK', 409);
                         }
 
@@ -196,7 +234,7 @@ class CheckoutService
                             ->where('war_event_item_id', $lockedWarItem->id)
                             ->whereHas('order', function ($q) use ($user): void {
                                 $q->where('user_id', $user->id)
-                                    ->whereNotIn('status', [OrderStatus::Cancelled->value, OrderStatus::Expired->value]);
+                                    ->whereNotIn('status', [OrderStatus::Cancelled->value, OrderStatus::Expired->value, OrderStatus::Rejected->value]);
                             })
                             ->sum('qty');
 
@@ -208,7 +246,25 @@ class CheckoutService
                             );
                         }
 
-                        $lockedWarItem->decrement('remaining_stock', $cartItem->qty);
+                        if ($isApprovalMode) {
+                            // Antrean dibatasi per item war agar tidak meledak;
+                            // stok TIDAK dikurangi di sini (baru saat approve).
+                            $queueMax = (int) config('wardrop.approval_queue_max', 50);
+                            $queuedCount = Order::query()
+                                ->where('status', OrderStatus::PendingApproval->value)
+                                ->whereHas('items', fn ($q) => $q->where('war_event_item_id', $lockedWarItem->id))
+                                ->count();
+
+                            if ($queuedCount >= $queueMax) {
+                                throw new ApiException(
+                                    'Antrean persetujuan untuk rilis ini sudah penuh.',
+                                    'APPROVAL_QUEUE_FULL',
+                                    422,
+                                );
+                            }
+                        } else {
+                            $lockedWarItem->decrement('remaining_stock', $cartItem->qty);
+                        }
                         $unitPrice = $lockedWarItem->war_price;
                         $variant = $lockedWarItem->productVariant;
                     } else {
@@ -258,7 +314,9 @@ class CheckoutService
                     : (int) $this->settings->get('payment_timeout_minutes', 15);
 
                 $isCod = $paymentMethod === PaymentMethod::Cod;
-                $expiresAt = $isCod ? null : now()->addMinutes($timeoutMinutes);
+                // Mode persetujuan admin: batas bayar belum berjalan — timer
+                // baru dimulai saat admin approve (WarApprovalService).
+                $expiresAt = ($isCod || $isApprovalMode) ? null : now()->addMinutes($timeoutMinutes);
 
                 $order = Order::create([
                     'order_number' => $this->generateOrderNumber($warEvent !== null),
@@ -272,7 +330,9 @@ class CheckoutService
                     'service_fee' => $serviceFee,
                     'total_amount' => $totalAmount,
                     'payment_method' => $paymentMethod,
-                    'status' => $isCod ? OrderStatus::Processing : OrderStatus::PendingPayment,
+                    'status' => $isApprovalMode
+                        ? OrderStatus::PendingApproval
+                        : ($isCod ? OrderStatus::Processing : OrderStatus::PendingPayment),
                     'notes' => $notes,
                     'expires_at' => $expiresAt,
                 ]);
@@ -292,7 +352,10 @@ class CheckoutService
                 return $order->load(['items', 'payment', 'warEvent']);
             });
 
-            if ($paymentMethod !== PaymentMethod::Cod) {
+            // Mode persetujuan admin tidak charge apa pun di sini; charge
+            // dibuat saat admin approve. Record pembayaran pending sudah
+            // dibuat di dalam transaksi (menyimpan metode + bank pilihan).
+            if (! $isApprovalMode && $paymentMethod !== PaymentMethod::Cod) {
                 try {
                     $this->paymentService->chargePendingPayment($order, $paymentMethod, $bankCode);
                     $order->load('payment');

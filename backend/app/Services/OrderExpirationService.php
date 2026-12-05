@@ -36,6 +36,31 @@ class OrderExpirationService
                 return null;
             }
 
+            // Order antrean persetujuan admin belum memegang stok apa pun:
+            // tidak ada yang dilepas. Webhook gateway (force) tidak boleh
+            // menyentuhnya sama sekali — belum ada charge untuk order ini.
+            // Transisi manual admin ke Cancelled/Rejected hanya mengubah
+            // status + record pembayaran.
+            if ($lockedOrder->status === OrderStatus::PendingApproval) {
+                if ($force || ! in_array($targetStatus, [OrderStatus::Cancelled, OrderStatus::Rejected], true)) {
+                    return $lockedOrder;
+                }
+
+                $lockedOrder->update([
+                    'status' => $targetStatus,
+                    'cancelled_at' => $targetStatus === OrderStatus::Cancelled ? now() : $lockedOrder->cancelled_at,
+                ]);
+
+                if ($lockedOrder->payment) {
+                    $lockedOrder->payment->update([
+                        'status' => PaymentStatus::Cancelled,
+                        'raw_webhook_payload' => $webhookPayload ?? $lockedOrder->payment->raw_webhook_payload,
+                    ]);
+                }
+
+                return $lockedOrder->fresh(['items', 'payment']);
+            }
+
             if (! $lockedOrder->status->occupiesStock()) {
                 return $lockedOrder;
             }

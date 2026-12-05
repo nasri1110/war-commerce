@@ -26,6 +26,7 @@ class Order extends Model
         'status',
         'tracking_number',
         'notes',
+        'rejection_reason',
         'expires_at',
         'paid_at',
         'shipped_at',

@@ -24,4 +24,16 @@ return [
     ],
 
     'supported_va_banks' => ['bca', 'bni', 'bri', 'mandiri', 'permata'],
+
+    // Mode rilis "Persetujuan Admin" (checkout_mode = approval):
+    // - Batas jumlah order pending_approval per item war agar antrean tidak
+    //   meledak; checkout berikutnya ditolak 422 APPROVAL_QUEUE_FULL.
+    // - Batas waktu bayar setelah admin approve, per metode. Dipakai bila
+    //   admin tidak mengatur payment_timeout_minutes event secara khusus
+    //   (nilai schema default 15 dianggap "tidak diatur").
+    'approval_queue_max' => (int) env('WARDROP_APPROVAL_QUEUE_MAX', 50),
+    'approval_payment_timeout_minutes' => [
+        'qris' => (int) env('WARDROP_APPROVAL_TIMEOUT_QRIS', 10),
+        'va' => (int) env('WARDROP_APPROVAL_TIMEOUT_VA', 15),
+    ],
 ];

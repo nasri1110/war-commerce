@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryControl
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Api\V1\Admin\WarApprovalController as AdminWarApprovalController;
 use App\Http\Controllers\Api\V1\Admin\WarEventController as AdminWarEventController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
@@ -95,8 +96,11 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
         Route::put('/war-events/{id}', [AdminWarEventController::class, 'update']);
         Route::delete('/war-events/{id}', [AdminWarEventController::class, 'destroy']);
         Route::post('/war-events/{id}/sync-redis', [AdminWarEventController::class, 'syncRedis']);
+        Route::get('/war-events/{id}/approvals', [AdminWarApprovalController::class, 'index']);
 
         Route::get('/orders', [AdminOrderController::class, 'index']);
+        Route::post('/orders/{id}/approve', [AdminWarApprovalController::class, 'approve']);
+        Route::post('/orders/{id}/reject', [AdminWarApprovalController::class, 'reject']);
         Route::patch('/orders/{id}/status', [AdminOrderController::class, 'updateStatus']);
         Route::post('/orders/{id}/ship', [AdminOrderController::class, 'ship']);
 

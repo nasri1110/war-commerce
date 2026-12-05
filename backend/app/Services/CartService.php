@@ -74,6 +74,7 @@ class CartService
                     'war_event_item_id' => $warItem->id,
                     'is_live' => $warItem->warEvent->isLiveNow(),
                     'allow_cod' => $warItem->warEvent->allow_cod,
+                    'checkout_mode' => $warItem->warEvent->checkout_mode->value,
                 ] : null,
             ];
         })->values();
@@ -169,7 +170,7 @@ class CartService
                 ->where('war_event_item_id', $warItem->id)
                 ->whereHas('order', function ($q) use ($user): void {
                     $q->where('user_id', $user->id)
-                        ->whereNotIn('status', [OrderStatus::Cancelled->value, OrderStatus::Expired->value]);
+                        ->whereNotIn('status', [OrderStatus::Cancelled->value, OrderStatus::Expired->value, OrderStatus::Rejected->value]);
                 })
                 ->sum('qty');
 

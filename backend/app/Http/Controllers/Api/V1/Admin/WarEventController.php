@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Enums\WarCheckoutMode;
 use App\Enums\WarEventStatus;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
@@ -51,6 +52,7 @@ class WarEventController extends Controller
             'start_at' => ['required', 'date'],
             'end_at' => ['required', 'date', 'after:start_at'],
             'allow_cod' => ['sometimes', 'boolean'],
+            'checkout_mode' => ['sometimes', Rule::enum(WarCheckoutMode::class)],
             'payment_timeout_minutes' => ['sometimes', 'integer', 'min:3', 'max:120'],
             'status' => ['required', Rule::enum(WarEventStatus::class)],
             'items' => ['required', 'array', 'min:1'],
@@ -69,6 +71,9 @@ class WarEventController extends Controller
                 'start_at' => $validated['start_at'],
                 'end_at' => $validated['end_at'],
                 'allow_cod' => $validated['allow_cod'] ?? false,
+                'checkout_mode' => isset($validated['checkout_mode'])
+                    ? WarCheckoutMode::from($validated['checkout_mode'])
+                    : WarCheckoutMode::Direct,
                 'payment_timeout_minutes' => $validated['payment_timeout_minutes'] ?? 15,
                 'status' => WarEventStatus::from($validated['status']),
             ]);
@@ -104,6 +109,7 @@ class WarEventController extends Controller
             'start_at' => ['sometimes', 'date'],
             'end_at' => ['sometimes', 'date'],
             'allow_cod' => ['sometimes', 'boolean'],
+            'checkout_mode' => ['sometimes', Rule::enum(WarCheckoutMode::class)],
             'payment_timeout_minutes' => ['sometimes', 'integer', 'min:3', 'max:120'],
             'status' => ['sometimes', Rule::enum(WarEventStatus::class)],
             'items' => ['sometimes', 'array', 'min:1'],
@@ -128,8 +134,10 @@ class WarEventController extends Controller
         $removedItemIds = [];
 
         $updated = DB::transaction(function () use ($event, $validated, $oldSnapshot, $request, &$removedItemIds): WarEvent {
+            // checkout_mode hanya memengaruhi checkout berikutnya; order yang
+            // sudah terlanjur masuk antrean tetap bisa di-approve/ditolak.
             $event->update(collect($validated)->only([
-                'title', 'description', 'banner_url', 'start_at', 'end_at', 'allow_cod', 'payment_timeout_minutes', 'status',
+                'title', 'description', 'banner_url', 'start_at', 'end_at', 'allow_cod', 'checkout_mode', 'payment_timeout_minutes', 'status',
             ])->toArray());
 
             if (isset($validated['items'])) {

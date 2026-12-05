@@ -41,6 +41,10 @@ class CheckoutController extends Controller
             idempotencyKey: $request->header('Idempotency-Key'),
         );
 
-        return $this->created($order, 'Pesanan berhasil dibuat.');
+        $message = $order->status === \App\Enums\OrderStatus::PendingApproval
+            ? 'Anda masuk antrean persetujuan admin. Instruksi pembayaran muncul setelah pesanan disetujui.'
+            : 'Pesanan berhasil dibuat.';
+
+        return $this->created($order, $message);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\WarCheckoutMode;
 use App\Enums\WarEventStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -16,6 +17,7 @@ class WarEvent extends Model
         'start_at',
         'end_at',
         'allow_cod',
+        'checkout_mode',
         'payment_timeout_minutes',
         'status',
     ];
@@ -26,9 +28,15 @@ class WarEvent extends Model
             'start_at' => 'datetime',
             'end_at' => 'datetime',
             'allow_cod' => 'boolean',
+            'checkout_mode' => WarCheckoutMode::class,
             'payment_timeout_minutes' => 'integer',
             'status' => WarEventStatus::class,
         ];
+    }
+
+    public function isApprovalMode(): bool
+    {
+        return $this->checkout_mode === WarCheckoutMode::Approval;
     }
 
     public function items(): HasMany

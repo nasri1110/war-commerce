@@ -101,6 +101,7 @@ class CatalogController extends Controller
             'start_at' => $event->start_at->toISOString(),
             'end_at' => $event->end_at->toISOString(),
             'allow_cod' => $event->allow_cod,
+            'checkout_mode' => $event->checkout_mode->value,
             'payment_timeout_minutes' => $event->payment_timeout_minutes,
             'status' => $event->status->value,
             'is_live_now' => $event->isLiveNow(),
