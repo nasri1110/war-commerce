@@ -168,6 +168,12 @@ export default function HomePage() {
               <p className="text-xs text-neutral-500">
                 Batas bayar {event.payment_timeout_minutes} menit • {event.allow_cod ? 'COD tersedia' : 'Khusus QRIS & Virtual Account'}
               </p>
+              {event.checkout_mode === 'approval' && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-800">
+                  <span className="h-1.5 w-1.5 rounded-full bg-violet-500" aria-hidden="true" />
+                  Persetujuan Admin — checkout masuk antrean, bayar setelah disetujui
+                </span>
+              )}
             </div>
 
             <div className="flex flex-col items-start gap-2.5 md:items-end">

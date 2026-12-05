@@ -1,13 +1,17 @@
 export type UserRole = 'owner' | 'admin' | 'user';
 export type PaymentMethod = 'qris' | 'va' | 'cod';
 export type OrderStatus =
+  | 'pending_approval'
   | 'pending_payment'
   | 'paid'
   | 'processing'
   | 'shipped'
   | 'completed'
   | 'cancelled'
-  | 'expired';
+  | 'expired'
+  | 'rejected';
+
+export type WarCheckoutMode = 'direct' | 'approval';
 
 export interface User {
   id: number;
@@ -106,6 +110,7 @@ export interface WarEvent {
   start_at: string;
   end_at: string;
   allow_cod: boolean;
+  checkout_mode: WarCheckoutMode;
   payment_timeout_minutes: number;
   status: 'draft' | 'scheduled' | 'active' | 'ended';
   is_live_now?: boolean;
@@ -139,6 +144,7 @@ export interface CartItem {
     war_event_item_id: number;
     is_live: boolean;
     allow_cod: boolean;
+    checkout_mode: WarCheckoutMode;
   } | null;
 }
 
@@ -205,6 +211,8 @@ export interface Order {
   status: OrderStatus;
   tracking_number: string | null;
   notes: string | null;
+  rejection_reason?: string | null;
+  approval_queue_position?: number;
   expires_at: string | null;
   paid_at: string | null;
   shipped_at: string | null;

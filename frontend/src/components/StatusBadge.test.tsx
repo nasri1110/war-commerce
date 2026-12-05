@@ -4,6 +4,7 @@ import type { OrderStatus } from '@/types/api';
 import { StatusBadge } from './StatusBadge';
 
 const KASUS: Array<{ status: OrderStatus; label: string }> = [
+  { status: 'pending_approval', label: 'Menunggu Persetujuan' },
   { status: 'pending_payment', label: 'Menunggu Bayar' },
   { status: 'paid', label: 'Lunas' },
   { status: 'processing', label: 'Diproses' },
@@ -11,6 +12,7 @@ const KASUS: Array<{ status: OrderStatus; label: string }> = [
   { status: 'completed', label: 'Selesai' },
   { status: 'cancelled', label: 'Dibatalkan' },
   { status: 'expired', label: 'Kedaluwarsa' },
+  { status: 'rejected', label: 'Ditolak Admin' },
 ];
 
 describe('StatusBadge', () => {

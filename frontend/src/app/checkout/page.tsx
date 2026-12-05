@@ -212,6 +212,8 @@ export default function CheckoutPage() {
       ? 4500
       : 0;
   const grandTotal = subtotal + shippingCost + estimatedFee;
+  // Rilis mode persetujuan admin: checkout masuk antrean, bukan langsung bayar.
+  const isApprovalCheckout = cart.items.some((it) => it.war_event?.checkout_mode === 'approval');
   const codAllowedByCart = !cart.has_war_items || cart.war_allows_cod;
   const codDisabledReason = user?.is_cod_blocked
     ? 'Akun Anda dibatasi dari metode COD.'
@@ -229,6 +231,14 @@ export default function CheckoutPage() {
 
       {error && (
         <div className="rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>
+      )}
+
+      {isApprovalCheckout && (
+        <div className="rounded border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+          <strong>Rilis Persetujuan Admin:</strong> setelah checkout, pesanan Anda masuk antrean persetujuan.
+          Anda belum perlu membayar sekarang — instruksi pembayaran (QRIS/VA) dan batas waktu bayar baru muncul
+          setelah admin menyetujui pesanan Anda.
+        </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -519,7 +529,13 @@ export default function CheckoutPage() {
             onClick={handleCheckout}
             className="w-full rounded bg-neutral-950 py-3.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-40"
           >
-            {submitting ? 'Memproses Pesanan...' : shippingLoading ? 'Menghitung Ongkir...' : 'Buat Pesanan'}
+            {submitting
+              ? 'Memproses Pesanan...'
+              : shippingLoading
+              ? 'Menghitung Ongkir...'
+              : isApprovalCheckout
+              ? 'Masuk Antrean Persetujuan'
+              : 'Buat Pesanan'}
           </button>
         </div>
       </div>

@@ -49,7 +49,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
   }, [user, isLoading, router, loadOrder]);
 
   useEffect(() => {
-    if (!order || order.status !== 'pending_payment') return;
+    // Polling juga saat menunggu persetujuan admin: begitu di-approve,
+    // instruksi pembayaran harus langsung muncul tanpa refresh manual.
+    if (!order || (order.status !== 'pending_payment' && order.status !== 'pending_approval')) return;
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadOrder();
@@ -111,6 +113,47 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
 
       {error && (
         <div className="rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>
+      )}
+
+      {/* Menunggu Persetujuan Admin */}
+      {order.status === 'pending_approval' && (
+        <div className="rounded-md border border-violet-200 bg-violet-50 p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-violet-950">Menunggu Persetujuan Admin</h2>
+            <button
+              type="button"
+              onClick={loadOrder}
+              className="inline-flex items-center gap-1.5 rounded border border-violet-300 bg-white px-3 py-1.5 text-xs font-medium text-violet-800 hover:border-violet-500"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Cek Status
+            </button>
+          </div>
+          <p className="text-sm text-violet-900">
+            Pesanan Anda sudah masuk antrean persetujuan rilis ini
+            {order.approval_queue_position ? (
+              <>
+                {' '}di posisi <strong>#{order.approval_queue_position}</strong>
+              </>
+            ) : null}
+            . Anda belum perlu membayar — instruksi pembayaran dan batas waktu bayar akan muncul di halaman ini
+            setelah admin menyetujui pesanan Anda. Halaman ini memperbarui status secara otomatis.
+          </p>
+        </div>
+      )}
+
+      {/* Ditolak Admin */}
+      {order.status === 'rejected' && (
+        <div className="rounded-md border border-red-200 bg-red-50 p-6 space-y-2">
+          <h2 className="text-base font-semibold text-red-900">Pesanan Ditolak Admin</h2>
+          <p className="text-sm text-red-800">
+            Maaf, pesanan Anda tidak disetujui untuk rilis ini sehingga tidak dapat dilanjutkan ke pembayaran.
+            {order.rejection_reason ? (
+              <>
+                {' '}Alasan: <strong>{order.rejection_reason}</strong>
+              </>
+            ) : null}
+          </p>
+        </div>
       )}
 
       {/* Payment Instruction */}

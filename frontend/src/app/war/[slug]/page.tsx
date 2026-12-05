@@ -107,6 +107,12 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
           </div>
           <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-950 md:text-3xl">{event.title}</h1>
           <p className="mt-1 text-sm text-neutral-600">{event.description}</p>
+          {event.checkout_mode === 'approval' && (
+            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-800">
+              <span className="h-1.5 w-1.5 rounded-full bg-violet-500" aria-hidden="true" />
+              Persetujuan Admin — checkout masuk antrean, bayar setelah disetujui
+            </span>
+          )}
         </div>
 
         <div className="flex flex-col items-start gap-2.5 md:items-end">
@@ -188,7 +194,13 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
                   className="inline-flex items-center justify-center gap-1.5 rounded bg-neutral-950 py-2.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                 >
                   {event.is_live_now && !soldOut && <Zap className="h-3.5 w-3.5" />}
-                  {!event.is_live_now ? 'Belum Dibuka' : soldOut ? 'Habis' : 'Beli Langsung'}
+                  {!event.is_live_now
+                    ? 'Belum Dibuka'
+                    : soldOut
+                    ? 'Habis'
+                    : event.checkout_mode === 'approval'
+                    ? 'Ikut Antrean War'
+                    : 'Beli Langsung'}
                 </button>
               </div>
             </div>

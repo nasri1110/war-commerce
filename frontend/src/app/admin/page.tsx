@@ -7,6 +7,7 @@ import {
   Ban,
   CalendarClock,
   CheckCheck,
+  Hourglass,
   ImagePlus,
   Package,
   Pencil,
@@ -18,7 +19,9 @@ import {
   Tags,
   Trash2,
   Truck,
+  UserCheck,
   Users,
+  UserX,
   X,
   Zap,
 } from 'lucide-react';
@@ -213,6 +216,7 @@ export default function AdminDashboardPage() {
     start_at: '',
     end_at: '',
     allow_cod: false,
+    checkout_mode: 'direct',
     payment_timeout_minutes: 15,
     status: 'active',
     items: [emptyWarItem()],
@@ -220,6 +224,19 @@ export default function AdminDashboardPage() {
 
   const [warForm, setWarForm] = useState(emptyWarForm);
   const [editingWarId, setEditingWarId] = useState<number | null>(null);
+  // Antrean persetujuan admin (mode rilis approval): event yang sedang
+  // dibuka panelnya, isi antrean FIFO, dan sisa stok dari meta endpoint.
+  const [approvalEventId, setApprovalEventId] = useState<number | null>(null);
+  const [approvalQueue, setApprovalQueue] = useState<Order[]>([]);
+  const [approvalMeta, setApprovalMeta] = useState<PaginationMeta | null>(null);
+  const [approvalEventItems, setApprovalEventItems] = useState<
+    Array<{ id: number; allocated_stock: number; remaining_stock: number }>
+  >([]);
+  const [approvalPage, setApprovalPage] = useState(1);
+  const [approvalPerPage, setApprovalPerPage] = useState(15);
+  // Order yang menunggu konfirmasi penolakan + alasan opsionalnya.
+  const [rejectTarget, setRejectTarget] = useState<Order | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
   // Event yang menunggu konfirmasi hapus lewat modal (pengganti window.confirm).
   const [warToDelete, setWarToDelete] = useState<WarEvent | null>(null);
 
@@ -580,6 +597,7 @@ export default function AdminDashboardPage() {
         start_at: new Date(warForm.start_at).toISOString(),
         end_at: new Date(warForm.end_at).toISOString(),
         allow_cod: warForm.allow_cod,
+        checkout_mode: warForm.checkout_mode,
         payment_timeout_minutes: Number(warForm.payment_timeout_minutes),
         status: warForm.status,
         items: warForm.items.map((it) => ({
@@ -623,6 +641,7 @@ export default function AdminDashboardPage() {
       start_at: toLocalInput(ev.start_at),
       end_at: toLocalInput(ev.end_at),
       allow_cod: ev.allow_cod,
+      checkout_mode: ev.checkout_mode ?? 'direct',
       payment_timeout_minutes: ev.payment_timeout_minutes,
       status: ev.status,
       items: ev.items.map((it) => ({
@@ -672,6 +691,70 @@ export default function AdminDashboardPage() {
       setError(err instanceof ApiError ? err.message : 'Gagal sinkronisasi Redis.');
     }
     });
+
+  // --- Antrean persetujuan admin (mode rilis approval) ---
+  const loadApprovals = useCallback(
+    async (eventId: number, page: number, perPage: number) => {
+      const res = await apiFetch<{ data: Order[] }>(
+        `/admin/war-events/${eventId}/approvals?page=${page}&per_page=${perPage}`,
+      );
+      setApprovalQueue(res.data.data || []);
+      setApprovalMeta(res.meta.pagination ?? null);
+      setApprovalEventItems(res.meta.event_items ?? []);
+    },
+    [],
+  );
+
+  const toggleApprovalPanel = (eventId: number) => {
+    if (approvalEventId === eventId) {
+      setApprovalEventId(null);
+      return;
+    }
+    setApprovalEventId(eventId);
+    setApprovalPage(1);
+    loadApprovals(eventId, 1, approvalPerPage).catch((err) => {
+      setError(err instanceof ApiError ? err.message : 'Gagal memuat antrean persetujuan.');
+    });
+  };
+
+  const handleApproveOrder = (order: Order) =>
+    withBusy(async () => {
+    setError(null);
+    setFeedback(null);
+    try {
+      await apiFetch(`/admin/orders/${order.id}/approve`, { method: 'POST' });
+      setFeedback(
+        `Pesanan ${order.order_number} disetujui. Instruksi pembayaran dibuat dan batas bayar mulai berjalan.`,
+      );
+      if (approvalEventId !== null) await loadApprovals(approvalEventId, approvalPage, approvalPerPage);
+      await loadAll();
+    } catch (err) {
+      // Mis. stok sudah dipegang pemenang lain (422 OUT_OF_STOCK).
+      setError(err instanceof ApiError ? err.message : 'Gagal menyetujui pesanan.');
+    }
+    });
+
+  const confirmRejectOrder = () => {
+    const target = rejectTarget;
+    if (!target) return;
+    return withBusy(async () => {
+    setError(null);
+    setFeedback(null);
+    try {
+      await apiFetch(`/admin/orders/${target.id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: rejectReason.trim() || null }),
+      });
+      setFeedback(`Pesanan ${target.order_number} ditolak dari antrean persetujuan.`);
+      setRejectTarget(null);
+      setRejectReason('');
+      if (approvalEventId !== null) await loadApprovals(approvalEventId, approvalPage, approvalPerPage);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal menolak pesanan.');
+    }
+    });
+  };
 
   const handleToggleCodBlock = (customer: User) =>
     withBusy(async () => {
@@ -742,6 +825,7 @@ export default function AdminDashboardPage() {
                 className="w-48 py-2 text-xs"
               >
                 <option value="">Semua Status</option>
+                <option value="pending_approval">Menunggu Persetujuan</option>
                 <option value="pending_payment">Pending Payment</option>
                 <option value="paid">Paid</option>
                 <option value="processing">Processing</option>
@@ -749,6 +833,7 @@ export default function AdminDashboardPage() {
                 <option value="completed">Completed</option>
                 <option value="expired">Expired</option>
                 <option value="cancelled">Cancelled</option>
+                <option value="rejected">Ditolak Admin</option>
               </Select>
             }
           />
@@ -816,6 +901,27 @@ export default function AdminDashboardPage() {
                         Kirim & Simpan Resi
                       </Button>
                     </div>
+                  )}
+
+                  {order.status === 'pending_approval' && (
+                    <>
+                      <Button size="sm" onClick={() => handleApproveOrder(order)} disabled={busy}>
+                        <UserCheck className="h-3.5 w-3.5" strokeWidth={2} />
+                        Approve
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="dangerSoft"
+                        onClick={() => {
+                          setRejectTarget(order);
+                          setRejectReason('');
+                        }}
+                        disabled={busy}
+                      >
+                        <UserX className="h-3.5 w-3.5" strokeWidth={2} />
+                        Tolak
+                      </Button>
+                    </>
                   )}
 
                   {order.status === 'shipped' && (
@@ -1389,7 +1495,23 @@ export default function AdminDashboardPage() {
                     className="py-2 text-xs tabular-nums"
                   />
                 </Field>
+                <Field label="Mode Checkout">
+                  <Select
+                    value={warForm.checkout_mode}
+                    onChange={(e) => setWarForm({ ...warForm, checkout_mode: e.target.value })}
+                    className="py-2 text-xs"
+                    aria-label="Mode checkout rilis"
+                  >
+                    <option value="direct">Langsung Bayar</option>
+                    <option value="approval">Persetujuan Admin</option>
+                  </Select>
+                </Field>
               </div>
+              <p className="-mt-2 text-[11px] leading-relaxed text-neutral-500">
+                {warForm.checkout_mode === 'approval'
+                  ? 'Persetujuan Admin: pembeli balapan checkout masuk antrean; stok baru terkunci dan instruksi bayar baru dibuat setelah Anda approve. Batas bayar dihitung sejak approve (default QRIS 10 menit, VA 15 menit bila batas bayar dibiarkan 15).'
+                  : 'Langsung Bayar: checkout langsung mengunci stok dan membuat instruksi pembayaran seperti biasa.'}
+              </p>
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -1521,6 +1643,7 @@ export default function AdminDashboardPage() {
                       <div className="flex flex-wrap items-center gap-2.5">
                         <span className="font-display text-[15px] font-semibold tracking-tight text-neutral-950">{ev.title}</span>
                         <Badge tone={WAR_STATUS_TONE[ev.status]}>{WAR_STATUS_LABEL[ev.status]}</Badge>
+                        {ev.checkout_mode === 'approval' && <Badge tone="brass">Persetujuan Admin</Badge>}
                         {ev.is_live_now && (
                           <Badge tone="danger">
                             <span className="relative flex h-1.5 w-1.5">
@@ -1537,6 +1660,12 @@ export default function AdminDashboardPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {ev.checkout_mode === 'approval' && (
+                        <Button size="sm" onClick={() => toggleApprovalPanel(ev.id)} disabled={busy}>
+                          <Hourglass className="h-3.5 w-3.5" strokeWidth={2} />
+                          {approvalEventId === ev.id ? 'Tutup Antrean' : 'Antrean Persetujuan'}
+                        </Button>
+                      )}
                       <Button size="sm" variant="secondary" onClick={() => startEditWar(ev)} disabled={busy}>
                         <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Edit
                       </Button>
@@ -1573,6 +1702,85 @@ export default function AdminDashboardPage() {
                       );
                     })}
                   </div>
+
+                  {ev.checkout_mode === 'approval' && approvalEventId === ev.id && (
+                    <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-violet-900">
+                          <Hourglass className="h-3.5 w-3.5" strokeWidth={2} /> Antrean Persetujuan (FIFO)
+                        </span>
+                        <span className="text-[11px] font-medium text-violet-800">
+                          {approvalEventItems.map((ei) => `Sisa stok ${ei.remaining_stock}/${ei.allocated_stock}`).join(' • ')}
+                        </span>
+                      </div>
+
+                      {approvalQueue.length === 0 && (
+                        <p className="mt-3 text-xs text-violet-800">
+                          Belum ada pembeli yang menunggu persetujuan untuk rilis ini.
+                        </p>
+                      )}
+
+                      <div className="mt-3 space-y-2">
+                        {approvalQueue.map((q, idx) => (
+                          <div
+                            key={q.id}
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-100 bg-white px-4 py-3"
+                          >
+                            <div className="min-w-0 text-xs">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-semibold text-neutral-950">
+                                  #{(approvalMeta ? (approvalMeta.current_page - 1) * approvalMeta.per_page : 0) + idx + 1}
+                                </span>
+                                <span className="font-semibold text-neutral-900">{q.user?.name ?? 'Pembeli'}</span>
+                                <span className="text-neutral-500">{q.user?.email}</span>
+                              </div>
+                              <p className="mt-1 text-neutral-500">
+                                {q.order_number} • Checkout {formatDateTimeID(q.created_at)} •{' '}
+                                {q.items.map((it) => `${it.product_name_snapshot} (${it.variant_name_snapshot}) × ${it.qty}`).join(', ')} •{' '}
+                                <span className="font-semibold tabular-nums text-neutral-950">{formatRupiah(q.total_amount)}</span>{' '}
+                                • {q.payment_method.toUpperCase()}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <Button size="sm" onClick={() => handleApproveOrder(q)} disabled={busy}>
+                                <UserCheck className="h-3.5 w-3.5" strokeWidth={2} /> Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="dangerSoft"
+                                onClick={() => {
+                                  setRejectTarget(q);
+                                  setRejectReason('');
+                                }}
+                                disabled={busy}
+                              >
+                                <UserX className="h-3.5 w-3.5" strokeWidth={2} /> Tolak
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <Pagination
+                        meta={approvalMeta}
+                        onPageChange={(n) => {
+                          setApprovalPage(n);
+                          loadApprovals(ev.id, n, approvalPerPage).catch((err) => {
+                            setError(err instanceof ApiError ? err.message : 'Gagal memuat antrean persetujuan.');
+                          });
+                        }}
+                        onPerPageChange={(n) => {
+                          setApprovalPerPage(n);
+                          setApprovalPage(1);
+                          loadApprovals(ev.id, 1, n).catch((err) => {
+                            setError(err instanceof ApiError ? err.message : 'Gagal memuat antrean persetujuan.');
+                          });
+                        }}
+                        itemLabel="antrean"
+                        disabled={busy}
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1689,6 +1897,51 @@ export default function AdminDashboardPage() {
         onConfirm={confirmDeleteWar}
         onClose={() => setWarToDelete(null)}
       />
+
+      {rejectTarget !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-neutral-950/45 p-4 backdrop-blur-sm sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tolak pesanan dari antrean persetujuan"
+          onClick={() => {
+            if (!busy) setRejectTarget(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-base font-semibold tracking-tight text-neutral-950">
+              Tolak pesanan {rejectTarget.order_number}?
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-neutral-600">
+              Pesanan dari {rejectTarget.user?.name ?? 'pembeli'} akan dikeluarkan dari antrean persetujuan dan
+              tidak dapat dilanjutkan ke pembayaran. Stok tidak terpengaruh.
+            </p>
+            <div className="mt-4">
+              <Field label="Alasan penolakan (opsional, terlihat oleh pembeli)">
+                <Textarea
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  rows={3}
+                  maxLength={300}
+                  placeholder="Mis. stok sudah dialokasikan untuk pembeli lain."
+                />
+              </Field>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setRejectTarget(null)} disabled={busy}>
+                Batal
+              </Button>
+              <Button variant="dangerSoft" onClick={confirmRejectOrder} disabled={busy}>
+                <UserX className="h-3.5 w-3.5" strokeWidth={2} />
+                {busy ? 'Menolak...' : 'Tolak Pesanan'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -25,6 +25,8 @@ export interface ApiEnvelope<T> {
   meta: {
     server_time: string;
     pagination?: PaginationMeta;
+    // Sisa stok per item war pada endpoint antrean persetujuan admin.
+    event_items?: Array<{ id: number; allocated_stock: number; remaining_stock: number }>;
   };
 }
 
