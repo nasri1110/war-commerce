@@ -15,6 +15,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
   const router = useRouter();
 
   const [product, setProduct] = useState<Product | null>(null);
+  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
@@ -45,6 +46,15 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
 
   const activeVariant = product.variants.find((v) => v.id === selectedVariantId) ?? product.variants[0];
 
+  // Galeri: pakai daftar gambar bila ada, jatuh ke thumbnail tunggal untuk produk lama.
+  const galleryImages =
+    product.images && product.images.length > 0
+      ? product.images.map((img) => img.url)
+      : product.thumbnail_url
+        ? [product.thumbnail_url]
+        : [];
+  const activeImage = galleryImages[Math.min(selectedImageIdx, Math.max(galleryImages.length - 1, 0))];
+
   const handleAddToCart = async () => {
     if (!user) {
       router.push('/login');
@@ -70,9 +80,28 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
 
   return (
     <div className="grid gap-10 rounded-md border border-neutral-200 bg-white p-6 md:grid-cols-2 md:p-8">
-      <div className="relative aspect-square overflow-hidden rounded bg-neutral-100">
-        {product.thumbnail_url && (
-          <Image src={product.thumbnail_url} alt={product.name} fill sizes="(max-width: 768px) 100vw, 50vw" className="object-cover" priority />
+      <div>
+        <div className="relative aspect-square overflow-hidden rounded bg-neutral-100">
+          {activeImage && (
+            <Image src={activeImage} alt={product.name} fill sizes="(max-width: 768px) 100vw, 50vw" className="object-cover" priority />
+          )}
+        </div>
+        {galleryImages.length > 1 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {galleryImages.map((url, idx) => (
+              <button
+                key={`${url}-${idx}`}
+                type="button"
+                aria-label={`Lihat gambar ${idx + 1}`}
+                onClick={() => setSelectedImageIdx(idx)}
+                className={`relative h-16 w-16 overflow-hidden rounded border transition-colors ${
+                  idx === selectedImageIdx ? 'border-neutral-950' : 'border-neutral-200 hover:border-neutral-400'
+                }`}
+              >
+                <Image src={url} alt={`${product.name} ${idx + 1}`} fill sizes="64px" className="object-cover" />
+              </button>
+            ))}
+          </div>
         )}
       </div>
 

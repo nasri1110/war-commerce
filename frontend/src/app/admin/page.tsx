@@ -1,11 +1,13 @@
 'use client';
 
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Ban,
   CalendarClock,
   CheckCheck,
+  ImagePlus,
   Package,
   Pencil,
   Plus,
@@ -109,13 +111,62 @@ export default function AdminDashboardPage() {
     name: '',
     description: '',
     category_id: null as number | null,
-    thumbnail_url: '',
+    // Galeri gambar (URL). Gambar pertama adalah gambar utama dan
+    // dikirim juga sebagai thumbnail_url untuk kartu katalog.
+    images: [] as string[],
     is_active: true,
     variants: [emptyVariant()],
   });
 
   const [productForm, setProductForm] = useState(emptyProductForm);
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
+  // Upload gambar produk: URL manual tetap bisa ditambahkan sebagai alternatif.
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+
+  const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+  const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+  const handleImageFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    setUploadingImage(true);
+    try {
+      for (const file of Array.from(files)) {
+        if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+          setError(`"${file.name}" bukan gambar JPG/PNG/WebP yang didukung.`);
+          continue;
+        }
+        if (file.size > MAX_IMAGE_BYTES) {
+          setError(`"${file.name}" melebihi batas 2 MB.`);
+          continue;
+        }
+        const formData = new FormData();
+        formData.append('image', file);
+        const res = await apiFetch<{ url: string }>('/admin/products/upload-image', {
+          method: 'POST',
+          body: formData,
+        });
+        setProductForm((prev) => ({ ...prev, images: [...prev.images, res.data.url] }));
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal mengunggah gambar produk.');
+    } finally {
+      setUploadingImage(false);
+      if (imageInputRef.current) imageInputRef.current.value = '';
+    }
+  };
+
+  const handleAddImageUrl = () => {
+    const url = imageUrlInput.trim();
+    if (!url) return;
+    setProductForm((prev) => ({ ...prev, images: [...prev.images, url] }));
+    setImageUrlInput('');
+  };
+
+  const removeImage = (idx: number) =>
+    setProductForm((prev) => ({ ...prev, images: prev.images.filter((_, i) => i !== idx) }));
   // Produk yang menunggu konfirmasi nonaktifkan lewat modal (pengganti window.confirm).
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
 
@@ -235,6 +286,9 @@ export default function AdminDashboardPage() {
   // SKU disimpan backend dalam huruf besar, jadi duplikat dicek tanpa peduli kapitalisasi.
   const validateProductForm = (): string | null => {
     if (!productForm.name.trim()) return 'Nama produk wajib diisi.';
+    if (!productForm.category_id) return 'Kategori produk wajib dipilih.';
+    if (productForm.description.trim().length < 10) return 'Deskripsi produk wajib diisi (minimal 10 karakter).';
+    if (productForm.images.length === 0) return 'Produk wajib punya minimal satu gambar.';
     if (productForm.variants.length === 0) return 'Produk harus punya minimal satu varian.';
     const seenSku = new Set<string>();
     for (const [i, v] of productForm.variants.entries()) {
@@ -265,8 +319,9 @@ export default function AdminDashboardPage() {
       const payload = {
         category_id: productForm.category_id,
         name: productForm.name.trim(),
-        description: productForm.description.trim() || null,
-        thumbnail_url: productForm.thumbnail_url.trim() || null,
+        description: productForm.description.trim(),
+        images: productForm.images,
+        thumbnail_url: productForm.images[0] ?? null,
         is_active: productForm.is_active,
         variants: productForm.variants.map((v) => ({
           ...(v.id ? { id: v.id } : {}),
@@ -309,7 +364,12 @@ export default function AdminDashboardPage() {
       name: p.name,
       description: p.description ?? '',
       category_id: p.category_id ?? p.category?.id ?? null,
-      thumbnail_url: p.thumbnail_url ?? '',
+      images:
+        p.images && p.images.length > 0
+          ? p.images.map((img) => img.url)
+          : p.thumbnail_url
+            ? [p.thumbnail_url]
+            : [],
       is_active: p.is_active,
       variants: p.variants.map((v) => ({
         id: v.id,
@@ -326,6 +386,7 @@ export default function AdminDashboardPage() {
   const cancelEditProduct = () => {
     setEditingProductId(null);
     setProductForm(emptyProductForm());
+    setImageUrlInput('');
   };
 
   const updateVariant = (idx: number, patch: Partial<VariantForm>) =>
@@ -643,7 +704,7 @@ export default function AdminDashboardPage() {
               }
             />
             <form onSubmit={handleSubmitProduct} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
-              <Field label="Nama Produk">
+              <Field label="Nama Produk *">
                 <Input
                   required
                   placeholder="Mis. Hoodie Oversize Washed Black"
@@ -651,40 +712,90 @@ export default function AdminDashboardPage() {
                   onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
                 />
               </Field>
-              <Field label="Deskripsi">
+              <Field label="Deskripsi *">
                 <Textarea
+                  required
                   placeholder="Bahan, potongan, dan detail produk..."
                   value={productForm.description}
                   onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
                   rows={3}
                 />
               </Field>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Kategori">
-                  <Select
-                    aria-label="Kategori produk"
-                    value={productForm.category_id ?? ''}
-                    onChange={(e) =>
-                      setProductForm({ ...productForm, category_id: e.target.value ? Number(e.target.value) : null })
-                    }
+              <Field label="Kategori *">
+                <Select
+                  required
+                  aria-label="Kategori produk"
+                  value={productForm.category_id ?? ''}
+                  onChange={(e) =>
+                    setProductForm({ ...productForm, category_id: e.target.value ? Number(e.target.value) : null })
+                  }
+                >
+                  <option value="">Pilih Kategori</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field label="Gambar Produk *" hint="JPG/PNG/WebP, maks 2 MB per gambar. Gambar pertama menjadi gambar utama.">
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  className="hidden"
+                  aria-label="Pilih gambar produk"
+                  onChange={(e) => void handleImageFiles(e.target.files)}
+                />
+                <div className="space-y-3">
+                  <Button
+                    variant="secondary"
+                    onClick={() => imageInputRef.current?.click()}
+                    disabled={uploadingImage || busy}
                   >
-                    <option value="">Tanpa Kategori</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="URL Thumbnail (opsional)">
-                  <Input
-                    type="url"
-                    placeholder="https://..."
-                    value={productForm.thumbnail_url}
-                    onChange={(e) => setProductForm({ ...productForm, thumbnail_url: e.target.value })}
-                  />
-                </Field>
-              </div>
+                    <ImagePlus className="h-3.5 w-3.5" strokeWidth={2} />
+                    {uploadingImage ? 'Mengunggah...' : 'Upload Gambar'}
+                  </Button>
+
+                  {productForm.images.length > 0 && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {productForm.images.map((url, idx) => (
+                        <div key={`${url}-${idx}`} className="group relative aspect-square overflow-hidden rounded-xl border border-neutral-200 bg-stone-50">
+                          <Image src={url} alt={`Gambar produk ${idx + 1}`} fill sizes="120px" className="object-cover" />
+                          {idx === 0 && (
+                            <span className="absolute left-1.5 top-1.5 rounded-full bg-neutral-950/85 px-2 py-0.5 text-[10px] font-semibold text-white">
+                              Utama
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Hapus gambar ${idx + 1}`}
+                            onClick={() => removeImage(idx)}
+                            className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-neutral-950/85 text-white transition-opacity hover:bg-neutral-950"
+                          >
+                            <X className="h-3.5 w-3.5" strokeWidth={2} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <Input
+                      type="url"
+                      placeholder="atau tempel URL gambar https://..."
+                      value={imageUrlInput}
+                      onChange={(e) => setImageUrlInput(e.target.value)}
+                      className="flex-1"
+                    />
+                    <Button variant="secondary" onClick={handleAddImageUrl} disabled={!imageUrlInput.trim()}>
+                      Tambah URL
+                    </Button>
+                  </div>
+                </div>
+              </Field>
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -730,7 +841,7 @@ export default function AdminDashboardPage() {
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2.5">
-                      <Field label="SKU Unik">
+                      <Field label="SKU Unik *">
                         <Input
                           required
                           placeholder="SKU-001"
@@ -739,7 +850,7 @@ export default function AdminDashboardPage() {
                           className="px-2.5 py-2 font-mono text-xs"
                         />
                       </Field>
-                      <Field label="Nama Varian">
+                      <Field label="Nama Varian *">
                         <Input
                           required
                           placeholder="Default"
@@ -748,7 +859,7 @@ export default function AdminDashboardPage() {
                           className="px-2.5 py-2 text-xs"
                         />
                       </Field>
-                      <Field label="Harga (Rp)">
+                      <Field label="Harga (Rp) *">
                         <Input
                           type="number"
                           min={1000}
@@ -758,7 +869,7 @@ export default function AdminDashboardPage() {
                           className="px-2.5 py-2 text-xs tabular-nums"
                         />
                       </Field>
-                      <Field label="Berat (gram)">
+                      <Field label="Berat (gram) *">
                         <Input
                           type="number"
                           min={1}
@@ -768,7 +879,7 @@ export default function AdminDashboardPage() {
                           className="px-2.5 py-2 text-xs tabular-nums"
                         />
                       </Field>
-                      <Field label="Stok Reguler">
+                      <Field label="Stok Reguler *">
                         <Input
                           type="number"
                           min={0}
@@ -828,10 +939,18 @@ export default function AdminDashboardPage() {
                 {products.map((p) => (
                   <div key={p.id} className="px-5 py-5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-stone-50 text-neutral-300">
+                          {p.thumbnail_url ? (
+                            <Image src={p.thumbnail_url} alt={p.name} fill sizes="48px" className="object-cover" />
+                          ) : (
+                            <Package className="h-5 w-5" strokeWidth={1.75} />
+                          )}
+                        </span>
                         <span className="font-display text-[15px] font-semibold tracking-tight text-neutral-950">{p.name}</span>
                         {p.category && <Badge tone="neutral">{p.category.name}</Badge>}
                         {!p.is_active && <Badge tone="warning">Nonaktif</Badge>}
+                        {p.images && p.images.length > 1 && <Badge tone="neutral">{p.images.length} gambar</Badge>}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Button size="sm" variant="secondary" onClick={() => startEditProduct(p)} disabled={busy}>

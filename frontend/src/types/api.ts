@@ -54,6 +54,13 @@ export interface ProductVariant {
   is_active: boolean;
 }
 
+export interface ProductImage {
+  id: number;
+  product_id?: number;
+  url: string;
+  sort_order: number;
+}
+
 export interface Product {
   id: number;
   category_id: number | null;
@@ -64,6 +71,7 @@ export interface Product {
   thumbnail_url: string | null;
   is_active: boolean;
   variants: ProductVariant[];
+  images?: ProductImage[];
 }
 
 export interface WarEventItem {
