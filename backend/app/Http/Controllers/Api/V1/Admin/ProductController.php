@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\AuditLogService;
+use App\Services\LowStockNotifier;
+use App\Services\StoreSettingService;
 use App\Traits\ApiResponse;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -19,7 +21,11 @@ class ProductController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(private readonly AuditLogService $audit) {}
+    public function __construct(
+        private readonly AuditLogService $audit,
+        private readonly StoreSettingService $settings,
+        private readonly LowStockNotifier $lowStock,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -49,6 +55,38 @@ class ProductController extends Controller
         }
 
         return $this->paginated($query->paginate($perPage));
+    }
+
+    /**
+     * Daftar varian produk aktif yang stok regulernya berada di/di bawah
+     * ambang `low_stock_threshold`, terurut stok tersedikit dulu agar
+     * yang paling mendesak tampil paling atas. Ambang ikut dikembalikan
+     * di meta agar frontend dapat menandai varian menipis pada daftar
+     * produk tanpa membaca pengaturan owner (endpoint owner-only).
+     * Ambang 0 (peringatan nonaktif) berarti hanya varian stok 0 yang
+     * terdaftar.
+     */
+    public function lowStock(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+        ]);
+
+        $threshold = (int) $this->settings->get('low_stock_threshold', 5);
+
+        $query = ProductVariant::query()
+            ->with(['product:id,name,slug,thumbnail_url,is_active'])
+            ->where('is_active', true)
+            ->where('stock_regular', '<=', $threshold)
+            ->whereHas('product', fn ($q) => $q->where('is_active', true))
+            ->orderBy('stock_regular')
+            ->orderBy('id');
+
+        return $this->paginated(
+            $query->paginate($validated['per_page'] ?? 15),
+            'OK',
+            ['low_stock_threshold' => $threshold],
+        );
     }
 
     public function store(Request $request): JsonResponse
@@ -173,8 +211,16 @@ class ProductController extends Controller
 
         $oldSnapshot = $product->toArray();
 
+        // Varian lama yang stoknya diubah lewat edit ini; penanda stok
+        // menipisnya dievaluasi ulang setelah transaksi commit (restock
+        // ke atas ambang mengosongkan penanda, penurunan manual ke/di
+        // bawah ambang memicu notifikasi). Varian yang baru dibuat lewat
+        // edit tidak dievaluasi agar pembuatan varian tidak langsung
+        // memicu peringatan.
+        $stockChangedVariantIds = [];
+
         try {
-            $updated = DB::transaction(function () use ($product, $validated, $oldSnapshot, $request): Product {
+            $updated = DB::transaction(function () use ($product, $validated, $oldSnapshot, $request, &$stockChangedVariantIds): Product {
                 $attributes = collect($validated)->only(['category_id', 'name', 'description', 'is_active'])->toArray();
 
                 // Gallery is the source of truth for images; thumbnail_url
@@ -204,6 +250,7 @@ class ProductController extends Controller
                                 'stock_regular' => $vData['stock_regular'],
                                 'is_active' => $vData['is_active'] ?? $variant->is_active,
                             ]);
+                            $stockChangedVariantIds[] = (int) $variant->id;
                         } else {
                             $this->assertSkuAvailable(strtoupper($vData['sku']));
                             $product->variants()->create([
@@ -225,6 +272,10 @@ class ProductController extends Controller
             });
         } catch (QueryException $e) {
             $this->throwOnUniqueViolation($e);
+        }
+
+        if ($stockChangedVariantIds !== []) {
+            $this->lowStock->checkVariants($stockChangedVariantIds);
         }
 
         return $this->success($updated, 'Produk diperbarui.');

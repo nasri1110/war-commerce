@@ -15,6 +15,7 @@ class ProductVariant extends Model
         'price',
         'weight_gram',
         'stock_regular',
+        'low_stock_notified_at',
         'is_active',
     ];
 
@@ -24,6 +25,7 @@ class ProductVariant extends Model
             'price' => 'integer',
             'weight_gram' => 'integer',
             'stock_regular' => 'integer',
+            'low_stock_notified_at' => 'datetime',
             'is_active' => 'boolean',
         ];
     }

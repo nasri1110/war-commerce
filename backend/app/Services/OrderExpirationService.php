@@ -16,6 +16,7 @@ class OrderExpirationService
         private readonly OrderNotificationService $notifications,
         private readonly CouponService $couponService,
         private readonly WalletService $wallet,
+        private readonly LowStockNotifier $lowStock,
     ) {}
 
     /**
@@ -28,12 +29,16 @@ class OrderExpirationService
         bool $force = false,
     ): ?Order {
         $releasedWarItems = [];
+        // Varian reguler yang stoknya dikembalikan di dalam transaksi;
+        // penanda stok menipisnya dievaluasi ulang setelah commit agar
+        // stok yang naik lagi di atas ambang mengosongkan penanda.
+        $restoredVariantIds = [];
         // Diisi hanya bila status benar-benar berubah di dalam transaksi
         // ini, agar releaseOrder yang dipanggil ulang (job/webhook replay)
         // tidak mengirim notifikasi ganda ke pembeli.
         $transitionedTo = null;
 
-        $order = DB::transaction(function () use ($orderId, $targetStatus, $webhookPayload, $force, &$releasedWarItems, &$transitionedTo): ?Order {
+        $order = DB::transaction(function () use ($orderId, $targetStatus, $webhookPayload, $force, &$releasedWarItems, &$restoredVariantIds, &$transitionedTo): ?Order {
             /** @var Order|null $lockedOrder */
             $lockedOrder = Order::query()
                 ->with(['items', 'payment'])
@@ -120,6 +125,8 @@ class OrderExpirationService
                         ->whereKey($item->product_variant_id)
                         ->lockForUpdate()
                         ->increment('stock_regular', $item->qty);
+
+                    $restoredVariantIds[] = (int) $item->product_variant_id;
                 }
             }
 
@@ -157,6 +164,14 @@ class OrderExpirationService
         // Release Redis counters only after DB transaction commits successfully
         foreach ($releasedWarItems as $released) {
             $this->warStock->release($released['id'], $released['qty']);
+        }
+
+        // Stok reguler yang kembali dapat menaikkan varian ke atas
+        // ambang stok menipis: kosongkan penandanya agar penurunan
+        // berikutnya memicu notifikasi baru. Kegagalan evaluasi
+        // ditelan LowStockNotifier.
+        if ($restoredVariantIds !== []) {
+            $this->lowStock->checkVariants($restoredVariantIds);
         }
 
         // Beri tahu pembeli hanya bila transisi ke Expired/Cancelled

@@ -34,6 +34,7 @@ class CheckoutService
         private readonly OrderNotificationService $notifications,
         private readonly CouponService $couponService,
         private readonly WalletService $wallet,
+        private readonly LowStockNotifier $lowStock,
     ) {}
 
     public function checkout(
@@ -214,6 +215,12 @@ class CheckoutService
                 }
             }
 
+            // Varian reguler yang stoknya dikurangi di dalam transaksi;
+            // peringatan stok menipis dievaluasi setelah commit (lihat
+            // LowStockNotifier) agar rollback tidak mengirim peringatan
+            // untuk penurunan stok yang tidak pernah terjadi.
+            $lowStockVariantIds = [];
+
             // Layer 3: Authoritative PostgreSQL ACID transaction with row locks
             $order = DB::transaction(function () use (
                 $user,
@@ -229,6 +236,7 @@ class CheckoutService
                 $notes,
                 $normalizedCouponCode,
                 $useStoreCredit,
+                &$lowStockVariantIds,
             ): Order {
                 if ($isApprovalMode) {
                     // Satu pembeli hanya boleh punya satu order yang menunggu
@@ -327,6 +335,7 @@ class CheckoutService
                         }
 
                         $lockedVariant->decrement('stock_regular', $cartItem->qty);
+                        $lowStockVariantIds[] = (int) $lockedVariant->id;
                         $unitPrice = $lockedVariant->price;
                         $variant = $lockedVariant;
                     }
@@ -500,6 +509,16 @@ class CheckoutService
                     $order->id,
                     now()->addMinutes(10),
                 );
+            }
+
+            // Peringatan stok menipis untuk varian reguler yang stoknya
+            // baru berkurang. Dijalankan setelah transaksi commit dan
+            // charge gateway berhasil (charge gagal membatalkan order +
+            // mengembalikan stok lewat releaseOrder, yang mengevaluasi
+            // ulang penandanya di sana). Kegagalan evaluasi ditelan
+            // LowStockNotifier, tidak menggagalkan checkout.
+            if ($lowStockVariantIds !== []) {
+                $this->lowStock->checkVariants($lowStockVariantIds);
             }
 
             // Order antrean persetujuan baru: beri tahu admin + owner.
