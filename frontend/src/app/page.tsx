@@ -159,14 +159,14 @@ export default function HomePage() {
         <section key={event.id} className="space-y-6">
           <div className="flex flex-col gap-4 border-b border-neutral-200 pb-6 md:flex-row md:items-end md:justify-between">
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-red-700">
-                <span className="h-2 w-2 rounded-full bg-red-600" />
-                Rilis Berlangsung
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-red-700">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
+                Sedang berlangsung
               </div>
-              <h1 className="text-2xl font-semibold tracking-tight text-neutral-950 md:text-3xl">{event.title}</h1>
-              <p className="max-w-2xl text-sm text-neutral-600">{event.description}</p>
+              <h1 className="font-display text-4xl font-semibold tracking-tight text-neutral-950 md:text-5xl">{event.title}</h1>
+              <p className="max-w-2xl text-sm leading-relaxed text-neutral-600">{event.description}</p>
               <p className="text-xs text-neutral-500">
-                Batas bayar {event.payment_timeout_minutes} menit • {event.allow_cod ? 'COD tersedia' : 'Khusus QRIS & Virtual Account'}
+                Batas bayar {event.payment_timeout_minutes} menit. {event.allow_cod ? 'COD tersedia.' : 'Khusus QRIS & Virtual Account.'}
               </p>
               {event.checkout_mode === 'approval' && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-800">
@@ -177,12 +177,12 @@ export default function HomePage() {
             </div>
 
             <div className="flex flex-col items-start gap-2.5 md:items-end">
-              <CountdownTimer targetIso={event.end_at} serverTimeIso={serverTime} label="Berakhir dalam" />
+              <CountdownTimer targetIso={event.end_at} serverTimeIso={serverTime} label="Berakhir dalam" size="lg" />
               <Link
                 href={`/war/${event.slug}`}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-neutral-900 hover:underline"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-900 hover:underline"
               >
-                Lihat Halaman Rilis <ArrowRight className="h-3.5 w-3.5" />
+                Lihat halaman rilis <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
           </div>
@@ -208,8 +208,8 @@ export default function HomePage() {
                           className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                         />
                       )}
-                      <span className="absolute left-2.5 top-2.5 rounded bg-white/95 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-900 border border-neutral-200">
-                        Maks {item.max_qty_per_user} / Akun
+                      <span className="absolute left-2.5 top-2.5 rounded bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-neutral-900 border border-neutral-200">
+                        Maks. {item.max_qty_per_user} per akun
                       </span>
                     </div>
 
@@ -217,7 +217,7 @@ export default function HomePage() {
                     <p className="mt-0.5 text-xs text-neutral-500">{item.product_variant.name}</p>
 
                     <div className="mt-3 flex items-baseline gap-2.5 tabular-nums">
-                      <span className="text-base font-bold text-neutral-950">{formatRupiah(item.war_price)}</span>
+                      <span className="font-display text-lg font-bold text-neutral-950">{formatRupiah(item.war_price)}</span>
                       {item.product_variant.regular_price && (
                         <span className="text-xs text-neutral-400 line-through">
                           {formatRupiah(item.product_variant.regular_price)}
@@ -271,7 +271,7 @@ export default function HomePage() {
       {upcomingEvents.length > 0 && (
         <section className="space-y-4">
           <div className="border-b border-neutral-200 pb-3">
-            <h2 className="text-lg font-semibold tracking-tight text-neutral-950">Jadwal Rilis Mendatang</h2>
+            <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-950">Jadwal Rilis Mendatang</h2>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             {upcomingEvents.map((event) => (
@@ -281,15 +281,15 @@ export default function HomePage() {
                 className="flex flex-col justify-between rounded-md border border-neutral-200 bg-white p-5 hover:border-neutral-400 transition-colors"
               >
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">
-                    Segera Dirilis
+                  <span className="text-xs font-semibold text-neutral-500">
+                    Segera dirilis
                   </span>
                   <h3 className="mt-1.5 text-base font-semibold text-neutral-950">{event.title}</h3>
                   <p className="mt-1 text-sm text-neutral-600">{event.description}</p>
                 </div>
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-4">
                   <CountdownTimer targetIso={event.start_at} serverTimeIso={serverTime} label="Dibuka dalam" />
-                  <span className="text-xs font-medium text-neutral-900">Lihat Pratinjau →</span>
+                  <span className="text-sm font-medium text-neutral-900">Lihat pratinjau</span>
                 </div>
               </Link>
             ))}
@@ -301,8 +301,7 @@ export default function HomePage() {
       <section className="space-y-5">
         <div className="flex items-end justify-between border-b border-neutral-200 pb-3">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">Koleksi</p>
-            <h2 className="text-lg font-semibold tracking-tight text-neutral-950">Katalog Reguler</h2>
+            <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-950">Katalog Reguler</h2>
           </div>
         </div>
 
@@ -340,7 +339,7 @@ export default function HomePage() {
                   </Link>
                   <div className="mt-4">
                     {product.category && (
-                      <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-neutral-500">
+                      <span className="text-[10px] font-medium text-neutral-500">
                         {product.category.name}
                       </span>
                     )}

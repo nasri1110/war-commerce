@@ -98,7 +98,7 @@ export default function ProfilePage() {
 
       <div className="grid gap-6 md:grid-cols-2">
         <form onSubmit={handleSaveProfile} className="rounded-md border border-neutral-200 bg-white p-5 space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">
+          <h2 className="text-sm font-semibold text-neutral-900">
             Informasi Akun ({user.role_label})
           </h2>
           <input
@@ -122,7 +122,7 @@ export default function ProfilePage() {
         </form>
 
         <form onSubmit={handleSavePassword} className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">Ganti Password</h2>
+          <h2 className="text-sm font-semibold text-neutral-900">Ganti Password</h2>
           <input
             type="password"
             required
@@ -154,7 +154,7 @@ export default function ProfilePage() {
       </div>
 
       <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">Daftar Alamat Tersimpan</h2>
+        <h2 className="text-sm font-semibold text-neutral-900">Daftar Alamat Tersimpan</h2>
         {addresses.length === 0 ? (
           <p className="text-sm text-neutral-500">Belum ada alamat tersimpan (tambahkan saat checkout).</p>
         ) : (
@@ -162,7 +162,7 @@ export default function ProfilePage() {
             {addresses.map((addr) => (
               <div key={addr.id} className="flex justify-between rounded border border-neutral-200 bg-stone-50 p-4">
                 <div className="text-sm">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                  <span className="text-[10px] font-semibold text-neutral-500">
                     {addr.label} {addr.is_default ? '• Utama' : ''}
                   </span>
                   <div className="mt-0.5 font-semibold text-neutral-950">{addr.recipient_name}</div>

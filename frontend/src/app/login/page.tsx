@@ -52,8 +52,7 @@ export default function LoginPage() {
   return (
     <div className="mx-auto max-w-md space-y-6 rounded-md border border-neutral-200 bg-white p-7">
       <div>
-        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">Akun</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-950">Masuk ke WarDrop</h1>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-950">Masuk ke WarDrop</h1>
         <p className="mt-1 text-sm text-neutral-500">Gunakan akun Anda untuk mengikuti rilis terbatas.</p>
       </div>
 
@@ -96,7 +95,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded bg-neutral-950 py-3 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-50"
+          className="w-full rounded bg-neutral-950 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
         >
           {loading ? 'Memverifikasi...' : 'Masuk'}
         </button>

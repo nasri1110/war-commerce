@@ -108,19 +108,19 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
       <div className="flex flex-col justify-between space-y-6">
         <div>
           {product.category && (
-            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">
+            <span className="text-[11px] font-medium text-neutral-500">
               {product.category.name}
             </span>
           )}
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-950">{product.name}</h1>
+          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-neutral-950">{product.name}</h1>
           <p className="mt-3 text-sm leading-relaxed text-neutral-600">{product.description}</p>
 
           {activeVariant && (
-            <div className="mt-5 text-2xl font-bold tabular-nums text-neutral-950">{formatRupiah(activeVariant.price)}</div>
+            <div className="mt-5 font-display text-3xl font-bold tabular-nums text-neutral-950">{formatRupiah(activeVariant.price)}</div>
           )}
 
           <div className="mt-6 space-y-2.5">
-            <label className="block text-xs font-medium uppercase tracking-[0.12em] text-neutral-500">Varian</label>
+            <label className="block text-xs font-medium text-neutral-500">Varian</label>
             <div className="flex flex-wrap gap-2">
               {product.variants.map((variant) => (
                 <button
@@ -164,7 +164,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
             type="button"
             disabled={!activeVariant || activeVariant.stock_regular <= 0 || adding}
             onClick={handleAddToCart}
-            className="inline-flex w-full items-center justify-center gap-2 rounded bg-neutral-950 py-3.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-40"
+            className="inline-flex w-full items-center justify-center gap-2 rounded bg-neutral-950 py-3.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40"
           >
             <ShoppingBag className="h-4 w-4" /> {adding ? 'Menambahkan...' : 'Tambahkan ke Tas Belanja'}
           </button>

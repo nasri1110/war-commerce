@@ -7,6 +7,7 @@ interface CountdownProps {
   serverTimeIso?: string;
   label?: string;
   onExpire?: () => void;
+  size?: 'sm' | 'lg';
 }
 
 function computeRemainingMs(targetIso: string, serverTimeIso?: string): number {
@@ -17,7 +18,7 @@ function computeRemainingMs(targetIso: string, serverTimeIso?: string): number {
   return Math.max(0, targetMs - now);
 }
 
-export function CountdownTimer({ targetIso, serverTimeIso, label, onExpire }: CountdownProps) {
+export function CountdownTimer({ targetIso, serverTimeIso, label, onExpire, size = 'sm' }: CountdownProps) {
   const [remainingMs, setRemainingMs] = useState<number>(() => computeRemainingMs(targetIso, serverTimeIso));
   // onExpire hanya boleh dipanggil sekali per target; tanpa penjaga ini callback
   // (mis. refetch stok) terpanggil setiap detik selamanya setelah waktu habis.
@@ -60,15 +61,20 @@ export function CountdownTimer({ targetIso, serverTimeIso, label, onExpire }: Co
 
   const pad = (n: number) => String(n).padStart(2, '0');
 
+  const digitClass =
+    size === 'lg'
+      ? 'rounded-md border border-neutral-200 bg-white px-3 py-2 text-2xl'
+      : 'rounded border border-neutral-200 bg-white px-2 py-1';
+
   return (
     <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      {label && <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-neutral-500">{label}</span>}
-      <div className="flex items-center gap-1 font-mono text-sm font-semibold tabular-nums text-neutral-950">
-        <span className="rounded border border-neutral-200 bg-white px-2 py-1">{pad(hours)}</span>
+      {label && <span className="text-xs font-medium text-neutral-500">{label}</span>}
+      <div className={`flex items-center gap-1 font-display font-semibold tabular-nums text-neutral-950 ${size === 'lg' ? '' : 'text-sm'}`}>
+        <span className={digitClass}>{pad(hours)}</span>
         <span className="text-neutral-400">:</span>
-        <span className="rounded border border-neutral-200 bg-white px-2 py-1">{pad(minutes)}</span>
+        <span className={digitClass}>{pad(minutes)}</span>
         <span className="text-neutral-400">:</span>
-        <span className="rounded border border-neutral-200 bg-white px-2 py-1">{pad(seconds)}</span>
+        <span className={digitClass}>{pad(seconds)}</span>
       </div>
     </div>
   );

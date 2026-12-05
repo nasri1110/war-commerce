@@ -58,8 +58,7 @@ function VerifyOtpInner() {
   return (
     <div className="mx-auto max-w-md space-y-5 rounded-md border border-neutral-200 bg-white p-7">
       <div>
-        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">Verifikasi</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-950">Konfirmasi Kode OTP</h1>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-950">Konfirmasi Kode OTP</h1>
         <p className="mt-1 text-sm text-neutral-500">Masukkan 6 digit kode yang dikirim ke email Anda.</p>
       </div>
 
@@ -86,7 +85,7 @@ function VerifyOtpInner() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded bg-neutral-950 py-3 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800"
+          className="w-full rounded bg-neutral-950 py-3 text-sm font-semibold text-white hover:bg-neutral-800"
         >
           {loading ? 'Memeriksa...' : 'Verifikasi & Masuk'}
         </button>

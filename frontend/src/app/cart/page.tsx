@@ -98,7 +98,7 @@ export default function CartPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-medium text-neutral-950">{item.product.name}</h3>
                       {item.is_war_item && (
-                        <span className="rounded border border-neutral-300 bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-800">
+                        <span className="rounded border border-neutral-300 bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-800">
                           Limited Release
                         </span>
                       )}
@@ -156,7 +156,7 @@ export default function CartPage() {
           </div>
 
           <div className="h-fit rounded-md border border-neutral-200 bg-white p-5 space-y-4">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.1em] text-neutral-900">Ringkasan</h2>
+            <h2 className="text-sm font-semibold text-neutral-900">Ringkasan</h2>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between text-neutral-500">
                 <span>Total Item</span>
@@ -180,7 +180,7 @@ export default function CartPage() {
 
             <Link
               href="/checkout"
-              className="block w-full rounded bg-neutral-950 py-3 text-center text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800"
+              className="block w-full rounded bg-neutral-950 py-3 text-center text-xs font-semibold text-white hover:bg-neutral-800"
             >
               Lanjut ke Checkout
             </Link>

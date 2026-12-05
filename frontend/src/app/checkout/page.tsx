@@ -246,7 +246,7 @@ export default function CheckoutPage() {
           {/* 1. Alamat */}
           <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
                 <MapPin className="h-4 w-4" /> 1. Alamat Pengiriman
               </h2>
               <button
@@ -273,7 +273,7 @@ export default function CheckoutPage() {
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">{addr.label}</span>
+                      <span className="text-[10px] font-semibold text-neutral-500">{addr.label}</span>
                       {selectedAddressId === addr.id && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase text-neutral-950">
                           <Check className="h-3 w-3" /> Dipilih
@@ -369,7 +369,7 @@ export default function CheckoutPage() {
 
           {/* 2. Kurir */}
           <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
               <Truck className="h-4 w-4" /> 2. Kurir Pengiriman
             </h2>
             {shippingLoading && (
@@ -407,7 +407,7 @@ export default function CheckoutPage() {
 
           {/* 3. Metode Bayar */}
           <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-4">
-            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
               <CreditCard className="h-4 w-4" /> 3. Metode Pembayaran
             </h2>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -492,7 +492,7 @@ export default function CheckoutPage() {
 
         {/* Summary */}
         <div className="h-fit rounded-md border border-neutral-200 bg-white p-5 space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">Ringkasan Pesanan</h2>
+          <h2 className="text-sm font-semibold text-neutral-900">Ringkasan Pesanan</h2>
           <div className="space-y-2 border-b border-neutral-200 pb-3 text-xs text-neutral-600">
             {cart.items.map((it) => (
               <div key={it.id} className="flex justify-between">
@@ -527,7 +527,7 @@ export default function CheckoutPage() {
             type="button"
             disabled={submitting || shippingLoading || !selectedAddressId || !selectedCourier}
             onClick={handleCheckout}
-            className="w-full rounded bg-neutral-950 py-3.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-40"
+            className="w-full rounded bg-neutral-950 py-3.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40"
           >
             {submitting
               ? 'Memproses Pesanan...'

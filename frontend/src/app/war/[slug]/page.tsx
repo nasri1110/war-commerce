@@ -101,11 +101,11 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
     <div className="space-y-8">
       <div className="flex flex-col gap-4 border-b border-neutral-200 pb-6 md:flex-row md:items-end md:justify-between">
         <div>
-          <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-600">
-            <span className={`h-2 w-2 rounded-full ${event.is_live_now ? 'bg-red-600' : 'bg-neutral-400'}`} />
-            {event.is_live_now ? 'Rilis Aktif' : 'Segera Dibuka'}
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600">
+            <span className={`h-2 w-2 rounded-full ${event.is_live_now ? 'animate-pulse bg-red-600' : 'bg-neutral-400'}`} />
+            {event.is_live_now ? 'Sedang berlangsung' : 'Segera dibuka'}
           </div>
-          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-950 md:text-3xl">{event.title}</h1>
+          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-neutral-950 md:text-4xl">{event.title}</h1>
           <p className="mt-1 text-sm text-neutral-600">{event.description}</p>
           {event.checkout_mode === 'approval' && (
             <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-800">
@@ -121,6 +121,7 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
             serverTimeIso={serverTime}
             label={event.is_live_now ? 'Berakhir dalam' : 'Dibuka dalam'}
             onExpire={loadEvent}
+            size="lg"
           />
           <button
             type="button"

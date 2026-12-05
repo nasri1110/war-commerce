@@ -99,7 +99,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-neutral-200 bg-white p-6">
         <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-neutral-500">Nomor Pesanan</p>
+          <p className="text-[11px] font-medium text-neutral-500">Nomor Pesanan</p>
           <h1 className="font-mono text-2xl font-bold text-neutral-950">{order.order_number}</h1>
           <p className="mt-1 text-xs text-neutral-500">Dibuat pada {formatDateTimeID(order.created_at)}</p>
         </div>
@@ -190,7 +190,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
 
           {order.payment_method === 'va' && (
             <div className="rounded border border-neutral-200 bg-stone-50 p-5 space-y-3">
-              <div className="text-xs font-medium uppercase tracking-wider text-neutral-500">
+              <div className="text-xs font-medium text-neutral-500">
                 Virtual Account {(order.payment.bank_code || '').toUpperCase()}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -234,7 +234,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
       {/* Shipping & Items */}
       <div className="grid gap-6 md:grid-cols-2">
         <div className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.1em] text-neutral-500">Pengiriman</h3>
+          <h3 className="text-xs font-semibold text-neutral-500">Pengiriman</h3>
           <div className="text-sm text-neutral-700">
             <div className="font-semibold text-neutral-950">{order.shipping_address_snapshot.recipient_name}</div>
             <div className="text-xs text-neutral-500">{order.shipping_address_snapshot.phone}</div>
@@ -256,7 +256,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
         </div>
 
         <div className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.1em] text-neutral-500">Rincian Item & Biaya</h3>
+          <h3 className="text-xs font-semibold text-neutral-500">Rincian Item & Biaya</h3>
           <div className="space-y-2 border-b border-neutral-100 pb-3 text-sm">
             {order.items.map((item) => (
               <div key={item.id} className="flex justify-between">

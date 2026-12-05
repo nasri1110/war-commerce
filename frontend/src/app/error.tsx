@@ -14,7 +14,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
       <span className="flex h-14 w-14 items-center justify-center rounded-full border border-red-200 bg-red-50">
         <TriangleAlert className="h-6 w-6 text-red-600" />
       </span>
-      <p className="mt-6 text-[11px] font-medium uppercase tracking-[0.12em] text-neutral-500">Terjadi Kesalahan</p>
+      <p className="mt-6 text-[11px] font-medium text-neutral-500">Terjadi Kesalahan</p>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight text-neutral-950">Ada yang Tidak Beres</h1>
       <p className="mt-2 text-sm leading-relaxed text-neutral-600">
         Halaman ini gagal dimuat. Coba muat ulang — kalau masih gagal, kembali ke beranda dan coba lagi beberapa saat lagi.

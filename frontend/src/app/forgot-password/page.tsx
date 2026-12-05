@@ -77,7 +77,7 @@ export default function ForgotPasswordPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded bg-neutral-950 py-3 text-xs font-semibold uppercase tracking-wider text-white disabled:opacity-50"
+            className="w-full rounded bg-neutral-950 py-3 text-sm font-semibold text-white disabled:opacity-50"
           >
             {loading ? 'Mengirim...' : 'Kirim Kode OTP Reset'}
           </button>
@@ -111,7 +111,7 @@ export default function ForgotPasswordPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded bg-neutral-950 py-3 text-xs font-semibold uppercase tracking-wider text-white disabled:opacity-50"
+            className="w-full rounded bg-neutral-950 py-3 text-sm font-semibold text-white disabled:opacity-50"
           >
             {loading ? 'Menyimpan...' : 'Simpan Password Baru'}
           </button>

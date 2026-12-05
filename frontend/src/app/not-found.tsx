@@ -13,7 +13,7 @@ export default function NotFound() {
       <span className="flex h-14 w-14 items-center justify-center rounded-full border border-neutral-200 bg-white">
         <PackageSearch className="h-6 w-6 text-neutral-500" />
       </span>
-      <p className="mt-6 text-[11px] font-medium uppercase tracking-[0.12em] text-neutral-500">Error 404</p>
+      <p className="mt-6 text-[11px] font-medium text-neutral-500">Error 404</p>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight text-neutral-950">Halaman Tidak Ditemukan</h1>
       <p className="mt-2 text-sm leading-relaxed text-neutral-600">
         Tautan yang kamu buka sudah tidak tersedia atau alamatnya keliru. Kembali ke katalog untuk melihat rilis dan produk yang masih tersedia.
