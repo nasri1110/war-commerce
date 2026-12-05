@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, ShoppingBag, User as UserIcon } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { NotificationBell } from '@/components/NotificationBell';
 
 export function Navbar() {
   const { user, cart, logout } = useAuth();
@@ -51,6 +52,7 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-3">
+          {user && <NotificationBell />}
           <Link
             href="/cart"
             className="inline-flex items-center gap-1.5 sm:gap-2 rounded-md border border-neutral-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-medium text-neutral-800 hover:border-neutral-900 transition-colors"

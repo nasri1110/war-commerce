@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cn, formatDateTimeID, formatRupiah } from './format';
+import { cn, formatDateTimeID, formatRelativeTimeID, formatRupiah } from './format';
 
 describe('formatRupiah', () => {
   // Intl id-ID menyisipkan non-breaking space setelah "Rp"; normalkan agar perbandingan stabil.
@@ -38,6 +38,45 @@ describe('formatDateTimeID', () => {
   it('mengembalikan "-" untuk string tanggal tidak valid, bukan "Invalid Date"', () => {
     expect(formatDateTimeID('bukan-tanggal')).toBe('-');
     expect(formatDateTimeID('2026-13-45T99:99:99Z')).toBe('-');
+  });
+});
+
+describe('formatRelativeTimeID', () => {
+  const now = new Date('2026-12-05T12:00:00.000Z');
+  const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+  const SECOND = 1000;
+  const MINUTE = 60 * SECOND;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+
+  it('kurang dari semenit (dan waktu masa depan) ditampilkan "baru saja"', () => {
+    expect(formatRelativeTimeID(ago(5 * SECOND), now)).toBe('baru saja');
+    expect(formatRelativeTimeID(ago(59 * SECOND), now)).toBe('baru saja');
+    expect(formatRelativeTimeID(ago(-5 * MINUTE), now)).toBe('baru saja');
+  });
+
+  it('menampilkan menit, jam, dan hari lalu', () => {
+    expect(formatRelativeTimeID(ago(5 * MINUTE), now)).toBe('5 menit lalu');
+    expect(formatRelativeTimeID(ago(59 * MINUTE), now)).toBe('59 menit lalu');
+    expect(formatRelativeTimeID(ago(1 * HOUR), now)).toBe('1 jam lalu');
+    expect(formatRelativeTimeID(ago(23 * HOUR), now)).toBe('23 jam lalu');
+    expect(formatRelativeTimeID(ago(2 * DAY), now)).toBe('2 hari lalu');
+  });
+
+  it('menampilkan minggu, bulan, dan tahun lalu', () => {
+    expect(formatRelativeTimeID(ago(7 * DAY), now)).toBe('1 minggu lalu');
+    expect(formatRelativeTimeID(ago(21 * DAY), now)).toBe('3 minggu lalu');
+    expect(formatRelativeTimeID(ago(30 * DAY), now)).toBe('1 bulan lalu');
+    expect(formatRelativeTimeID(ago(90 * DAY), now)).toBe('3 bulan lalu');
+    expect(formatRelativeTimeID(ago(365 * DAY), now)).toBe('1 tahun lalu');
+    expect(formatRelativeTimeID(ago(800 * DAY), now)).toBe('2 tahun lalu');
+  });
+
+  it('mengembalikan "-" untuk nilai kosong atau tanggal tidak valid', () => {
+    expect(formatRelativeTimeID(null, now)).toBe('-');
+    expect(formatRelativeTimeID(undefined, now)).toBe('-');
+    expect(formatRelativeTimeID('', now)).toBe('-');
+    expect(formatRelativeTimeID('bukan-tanggal', now)).toBe('-');
   });
 });
 

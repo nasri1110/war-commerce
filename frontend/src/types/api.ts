@@ -258,6 +258,24 @@ export interface OwnerAnalytics {
   }>;
 }
 
+export interface NotificationData {
+  title?: string;
+  message?: string;
+  /** Tujuan klik notifikasi, relatif terhadap aplikasi (mis. `/orders/WD-1` atau `/admin`). */
+  url?: string | null;
+  order_number?: string | null;
+  [key: string]: unknown;
+}
+
+export interface NotificationItem {
+  // Laravel Database Notifications memakai UUID string; dukung juga id numerik.
+  id: string | number;
+  type: string;
+  data: NotificationData;
+  read_at: string | null;
+  created_at: string;
+}
+
 export interface AuditLogRecord {
   id: number;
   action: string;
