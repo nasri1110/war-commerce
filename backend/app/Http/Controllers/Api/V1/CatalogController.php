@@ -23,6 +23,9 @@ class CatalogController extends Controller
             'page' => (int) $request->query('page', 1),
         ]));
 
+        // Cache plain arrays, never Eloquent/paginator objects: object
+        // serialization through the cache store is fragile (incomplete
+        // class errors) and the JSON shape stays identical either way.
         $products = Cache::remember($cacheKey, now()->addSeconds(30), function () use ($request) {
             $query = Product::query()
                 ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price')])
@@ -36,7 +39,7 @@ class CatalogController extends Controller
                 $query->whereHas('category', fn ($q) => $q->where('slug', $categorySlug));
             }
 
-            return $query->latest('id')->paginate(12);
+            return $query->latest('id')->paginate(12)->toArray();
         });
 
         return $this->success($products);
@@ -48,7 +51,8 @@ class CatalogController extends Controller
             ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price')])
             ->where('slug', $slug)
             ->where('is_active', true)
-            ->firstOrFail());
+            ->firstOrFail()
+            ->toArray());
 
         return $this->success($product);
     }
@@ -60,7 +64,8 @@ class CatalogController extends Controller
             ->whereIn('status', [WarEventStatus::Active->value, WarEventStatus::Scheduled->value])
             ->orderBy('start_at')
             ->get()
-            ->map(fn (WarEvent $event): array => $this->serializeWarEvent($event)));
+            ->map(fn (WarEvent $event): array => $this->serializeWarEvent($event))
+            ->all());
 
         return $this->success($events);
     }

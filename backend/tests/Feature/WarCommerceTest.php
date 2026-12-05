@@ -376,6 +376,31 @@ class WarCommerceTest extends TestCase
         $this->assertSame(3, Order::query()->where('war_event_id', $warEvent->id)->count());
     }
 
+    public function test_catalog_products_survive_cache_round_trip(): void
+    {
+        // Regression: caching the paginator object broke JSON serialization
+        // (__PHP_Incomplete_Class_Name) and emptied the landing catalog.
+        config(['cache.default' => 'file']);
+
+        $product = Product::create(['name' => 'Cache Hoodie', 'slug' => 'cache-hoodie', 'is_active' => true]);
+        $product->variants()->create([
+            'sku' => 'CH-1', 'name' => 'Size L', 'price' => 150000,
+            'weight_gram' => 500, 'stock_regular' => 5, 'is_active' => true,
+        ]);
+
+        $this->getJson('/api/v1/products')->assertStatus(200);
+        $second = $this->getJson('/api/v1/products');
+        $second->assertStatus(200)
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.name', 'Cache Hoodie')
+            ->assertJsonPath('data.data.0.variants.0.sku', 'CH-1');
+
+        $this->getJson('/api/v1/products/cache-hoodie')->assertStatus(200);
+        $this->getJson('/api/v1/products/cache-hoodie')
+            ->assertStatus(200)
+            ->assertJsonPath('data.name', 'Cache Hoodie');
+    }
+
     public function test_gateway_charge_failure_after_commit_restores_stock_and_cancels_order(): void
     {
         $this->app->instance(MockPaymentGateway::class, new class extends MockPaymentGateway
