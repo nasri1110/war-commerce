@@ -52,8 +52,11 @@ class CheckoutService
             }
         }
 
-        // Layer 1: Per-user immediate anti-double-click lock
-        $lock = Cache::lock("wardrop:checkout:user:{$user->id}", 5);
+        // Layer 1: Per-user immediate anti-double-click lock. The TTL must
+        // outlive the slowest step inside the lock (the Midtrans charge
+        // allows a 12s HTTP timeout), otherwise the lock expires
+        // mid-checkout and a second submit can run concurrently.
+        $lock = Cache::lock("wardrop:checkout:user:{$user->id}", 30);
         if (! $lock->acquire()) {
             throw new ApiException(
                 'Checkout Anda sedang diproses. Mohon tunggu beberapa detik.',

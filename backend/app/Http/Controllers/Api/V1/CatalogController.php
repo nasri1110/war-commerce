@@ -32,7 +32,10 @@ class CatalogController extends Controller
                 ->where('is_active', true);
 
             if ($search = trim((string) $request->query('q', ''))) {
-                $query->where('name', 'like', "%{$search}%");
+                // Escape LIKE wildcards so a search for "%" or "_" cannot
+                // act as a match-all pattern.
+                $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
+                $query->where('name', 'like', "%{$escaped}%");
             }
 
             if ($categorySlug = $request->query('category')) {

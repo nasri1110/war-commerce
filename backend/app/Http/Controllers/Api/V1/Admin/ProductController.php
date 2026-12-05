@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
@@ -57,6 +58,7 @@ class ProductController extends Controller
             ]);
 
             foreach ($validated['variants'] as $variantData) {
+                $this->assertSkuAvailable(strtoupper($variantData['sku']));
                 $product->variants()->create([
                     'sku' => strtoupper($variantData['sku']),
                     'name' => $variantData['name'],
@@ -111,6 +113,7 @@ class ProductController extends Controller
                 foreach ($validated['variants'] as $vData) {
                     if (! empty($vData['id'])) {
                         $variant = ProductVariant::query()->where('product_id', $product->id)->findOrFail($vData['id']);
+                        $this->assertSkuAvailable(strtoupper($vData['sku']), $variant->id);
                         $variant->update([
                             'sku' => strtoupper($vData['sku']),
                             'name' => $vData['name'],
@@ -120,6 +123,7 @@ class ProductController extends Controller
                             'is_active' => $vData['is_active'] ?? $variant->is_active,
                         ]);
                     } else {
+                        $this->assertSkuAvailable(strtoupper($vData['sku']));
                         $product->variants()->create([
                             'sku' => strtoupper($vData['sku']),
                             'name' => $vData['name'],
@@ -153,5 +157,24 @@ class ProductController extends Controller
     public function categories(): JsonResponse
     {
         return $this->success(Category::query()->orderBy('name')->get());
+    }
+
+    /**
+     * SKUs are stored uppercased and the column is unique. The update
+     * endpoint had no unique rule at all (and store's rule is
+     * case-sensitive), so a duplicate SKU used to surface as a 500 from
+     * the database instead of a clean 422. Checked inside the same
+     * transaction, so duplicates within one request are caught too.
+     */
+    private function assertSkuAvailable(string $sku, ?int $ignoreVariantId = null): void
+    {
+        $exists = ProductVariant::query()
+            ->where('sku', $sku)
+            ->when($ignoreVariantId !== null, fn ($q) => $q->where('id', '!=', $ignoreVariantId))
+            ->exists();
+
+        if ($exists) {
+            throw new ApiException("SKU {$sku} sudah digunakan varian lain.", 'SKU_DUPLICATE', 422);
+        }
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\WarEventStatus;
+use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\WarEvent;
 use App\Models\WarEventItem;
@@ -11,6 +12,7 @@ use App\Services\WarStockService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -107,6 +109,15 @@ class WarEventController extends Controller
             'items.*.max_qty_per_user' => ['required_with:items', 'integer', 'min:1', 'max:10'],
         ]);
 
+        // store() validates end_at after start_at, but update() only checks
+        // each field in isolation: an update could move end_at before
+        // start_at and silently create an event that can never go live.
+        $effectiveStart = isset($validated['start_at']) ? Carbon::parse($validated['start_at']) : $event->start_at;
+        $effectiveEnd = isset($validated['end_at']) ? Carbon::parse($validated['end_at']) : $event->end_at;
+        if ($effectiveEnd->lte($effectiveStart)) {
+            throw new ApiException('Waktu berakhir harus setelah waktu mulai.', 'INVALID_EVENT_WINDOW', 422);
+        }
+
         $oldSnapshot = $event->toArray();
 
         $updated = DB::transaction(function () use ($event, $validated, $oldSnapshot, $request): WarEvent {
@@ -116,6 +127,13 @@ class WarEventController extends Controller
 
             if (isset($validated['items'])) {
                 foreach ($validated['items'] as $itemData) {
+                    // remaining_stock can never exceed the allocation;
+                    // without this an update could inflate sellable stock
+                    // beyond what was allocated (and beyond Redis sync).
+                    if (isset($itemData['remaining_stock']) && $itemData['remaining_stock'] > $itemData['allocated_stock']) {
+                        throw new ApiException('Stok tersisa tidak boleh melebihi stok alokasi.', 'STOCK_EXCEEDS_ALLOCATION', 422);
+                    }
+
                     if (! empty($itemData['id'])) {
                         $item = WarEventItem::query()->where('war_event_id', $event->id)->findOrFail($itemData['id']);
                         $item->update([

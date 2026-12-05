@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
@@ -63,12 +64,36 @@ class OrderController extends Controller
 
         if ($target === OrderStatus::Cancelled || $target === OrderStatus::Expired) {
             $order = $this->expirationService->releaseOrder($order->id, $target) ?? $order;
+
+            // releaseOrder() deliberately refuses to expire an order before
+            // its payment deadline. Without this check the endpoint would
+            // report success (and write a false audit entry) while the
+            // order is still pending_payment.
+            if ($order->status !== $target) {
+                throw new ApiException(
+                    "Pesanan belum dapat diubah ke status {$target->value} (batas waktu pembayaran belum tercapai).",
+                    'ORDER_NOT_RELEASABLE',
+                    422,
+                );
+            }
         } else {
             $updates = ['status' => $target];
             if ($target === OrderStatus::Completed) {
                 $updates['completed_at'] = now();
             }
+            if ($target === OrderStatus::Paid) {
+                $updates['paid_at'] = now();
+            }
             $order->update($updates);
+
+            // Keep the payment record in sync: an order marked Paid by an
+            // admin must not keep a Pending payment with paid_at = null.
+            if ($target === OrderStatus::Paid && $order->payment) {
+                $order->payment->update([
+                    'status' => PaymentStatus::Paid,
+                    'paid_at' => now(),
+                ]);
+            }
         }
 
         $this->audit->record(
