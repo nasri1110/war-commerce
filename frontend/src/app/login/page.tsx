@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
+import { PasswordInput } from '@/components/ui/Field';
 import { useAuth } from '@/context/AuthContext';
 import type { User } from '@/types/api';
 
@@ -13,7 +13,6 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -77,26 +76,14 @@ export default function LoginPage() {
         </div>
         <div>
           <label htmlFor="login-password" className="mb-1.5 block text-xs font-medium text-neutral-700">Password</label>
-          <div className="relative">
-            <input
-              id="login-password"
-              type={showPassword ? 'text' : 'password'}
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 pr-11 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-              aria-pressed={showPassword}
-              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-neutral-500 hover:text-neutral-950"
-            >
-              {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-            </button>
-          </div>
+          <PasswordInput
+            id="login-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+            className="rounded border-neutral-300 px-3 py-2.5 shadow-none"
+          />
         </div>
 
         <div className="flex justify-end">

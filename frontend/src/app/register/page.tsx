@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
+import { PasswordInput } from '@/components/ui/Field';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -73,21 +74,19 @@ export default function RegisterPage() {
           onChange={(e) => setForm({ ...form, phone: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
         />
-        <input
-          type="password"
+        <PasswordInput
           required
           placeholder="Password (min. 8 karakter, huruf besar, kecil & angka)" aria-label="Password"
           value={form.password}
           onChange={(e) => setForm({ ...form, password: e.target.value })}
-          className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
+          className="rounded border-neutral-300 px-3 py-2.5 shadow-none"
         />
-        <input
-          type="password"
+        <PasswordInput
           required
           placeholder="Konfirmasi Password" aria-label="Konfirmasi password"
           value={form.password_confirmation}
           onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })}
-          className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
+          className="rounded border-neutral-300 px-3 py-2.5 shadow-none"
         />
         <button
           type="submit"

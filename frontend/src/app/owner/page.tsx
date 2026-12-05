@@ -28,6 +28,7 @@ import {
   Input,
   PageHeader,
   Pagination,
+  PasswordInput,
   ProgressBar,
   StatCard,
   Switch,
@@ -388,8 +389,7 @@ export default function OwnerDashboardPage() {
                 />
               </Field>
               <Field label="Password" hint="Minimal 8 karakter, mengandung angka dan huruf kapital.">
-                <Input
-                  type="password"
+                <PasswordInput
                   required
                   placeholder="Password (min 8 char + angka + kapital)"
                   value={newAdmin.password}

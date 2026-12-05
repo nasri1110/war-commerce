@@ -1,5 +1,5 @@
 export { Button } from './Button';
-export { Field, Input, Select, Switch, Textarea } from './Field';
+export { Field, Input, PasswordInput, Select, Switch, Textarea } from './Field';
 export { Card, CardHeader } from './Card';
 export { Badge } from './Badge';
 export { EmptyState } from './EmptyState';

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
+import { PasswordInput } from '@/components/ui/Field';
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -92,21 +93,19 @@ export default function ForgotPasswordPage() {
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950"
           />
-          <input
-            type="password"
+          <PasswordInput
             required
             placeholder="Password Baru" aria-label="Password baru"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950"
+            className="rounded border-neutral-300 px-3 py-2.5 shadow-none"
           />
-          <input
-            type="password"
+          <PasswordInput
             required
             placeholder="Konfirmasi Password Baru" aria-label="Konfirmasi password baru"
             value={passwordConfirmation}
             onChange={(e) => setPasswordConfirmation(e.target.value)}
-            className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950"
+            className="rounded border-neutral-300 px-3 py-2.5 shadow-none"
           />
           <button
             type="submit"

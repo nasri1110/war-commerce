@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, Trash2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
+import { PasswordInput } from '@/components/ui/Field';
 import { PhoneVerification } from '@/components/PhoneVerification';
 import { StoreCreditSection } from '@/components/StoreCreditSection';
 import { useAuth } from '@/context/AuthContext';
@@ -125,24 +126,21 @@ export default function ProfilePage() {
 
         <form onSubmit={handleSavePassword} className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
           <h2 className="text-sm font-semibold text-neutral-900">Ganti Password</h2>
-          <input
-            type="password"
+          <PasswordInput
             required
             placeholder="Password Saat Ini" aria-label="Password saat ini"
             value={passwords.current_password}
             onChange={(e) => setPasswords({ ...passwords, current_password: e.target.value })}
-            className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            className="rounded border-neutral-300 px-3 py-2 shadow-none"
           />
-          <input
-            type="password"
+          <PasswordInput
             required
             placeholder="Password Baru" aria-label="Password baru"
             value={passwords.password}
             onChange={(e) => setPasswords({ ...passwords, password: e.target.value })}
-            className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            className="rounded border-neutral-300 px-3 py-2 shadow-none"
           />
-          <input
-            type="password"
+          <PasswordInput
             required
             placeholder="Konfirmasi Password Baru" aria-label="Konfirmasi password baru"
             value={passwords.password_confirmation}
