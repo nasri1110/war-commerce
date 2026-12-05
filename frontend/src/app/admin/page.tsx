@@ -34,11 +34,12 @@ import {
   PageHeader,
   ProgressBar,
   Select,
+  Switch,
   Tabs,
   Textarea,
   Toast,
 } from '@/components/ui';
-import type { Order, Product, User, WarEvent } from '@/types/api';
+import type { Category, Order, Product, User, WarEvent } from '@/types/api';
 
 type Tab = 'orders' | 'products' | 'war' | 'users';
 
@@ -63,6 +64,7 @@ export default function AdminDashboardPage() {
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [warEvents, setWarEvents] = useState<WarEvent[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
   const [resiInputs, setResiInputs] = useState<Record<number, string>>({});
@@ -84,15 +86,38 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const [newProduct, setNewProduct] = useState({
-    name: '',
-    description: '',
+  type VariantForm = {
+    id?: number;
+    sku: string;
+    name: string;
+    price: number;
+    weight_gram: number;
+    stock_regular: number;
+    is_active: boolean;
+  };
+
+  const emptyVariant = (): VariantForm => ({
     sku: '',
-    variant_name: 'Default',
+    name: 'Default',
     price: 250000,
     weight_gram: 500,
     stock_regular: 20,
+    is_active: true,
   });
+
+  const emptyProductForm = () => ({
+    name: '',
+    description: '',
+    category_id: null as number | null,
+    thumbnail_url: '',
+    is_active: true,
+    variants: [emptyVariant()],
+  });
+
+  const [productForm, setProductForm] = useState(emptyProductForm);
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
+  // Produk yang menunggu konfirmasi nonaktifkan lewat modal (pengganti window.confirm).
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
 
   type WarItemForm = {
     id?: number;
@@ -134,15 +159,17 @@ export default function AdminDashboardPage() {
   const loadAll = useCallback(async () => {
     try {
       const orderPath = statusFilter ? `/admin/orders?status=${statusFilter}` : '/admin/orders';
-      const [ordRes, prodRes, warRes, usrRes] = await Promise.all([
+      const [ordRes, prodRes, catRes, warRes, usrRes] = await Promise.all([
         apiFetch<{ data: Order[] }>(orderPath),
         apiFetch<{ data: Product[] }>('/admin/products'),
+        apiFetch<Category[]>('/admin/categories'),
         apiFetch<{ data: WarEvent[] }>('/admin/war-events'),
         apiFetch<{ data: User[] }>('/admin/users'),
       ]);
       setOrders(ordRes.data.data || []);
       const prodList = prodRes.data.data || [];
       setProducts(prodList);
+      setCategories(catRes.data || []);
       setWarEvents(warRes.data.data || []);
       setCustomers(usrRes.data.data || []);
 
@@ -204,33 +231,127 @@ export default function AdminDashboardPage() {
     }
     });
 
-  const handleCreateProduct = (e: React.FormEvent) => {
+  // Validasi klien seperlunya agar error yang jelas tidak perlu menunggu 422 dari server.
+  // SKU disimpan backend dalam huruf besar, jadi duplikat dicek tanpa peduli kapitalisasi.
+  const validateProductForm = (): string | null => {
+    if (!productForm.name.trim()) return 'Nama produk wajib diisi.';
+    if (productForm.variants.length === 0) return 'Produk harus punya minimal satu varian.';
+    const seenSku = new Set<string>();
+    for (const [i, v] of productForm.variants.entries()) {
+      const label = `Varian ${i + 1}`;
+      if (!v.sku.trim()) return `${label}: SKU wajib diisi.`;
+      const sku = v.sku.trim().toUpperCase();
+      if (seenSku.has(sku)) return `${label}: SKU "${sku}" dipakai dua kali dalam form ini.`;
+      seenSku.add(sku);
+      if (!v.name.trim()) return `${label}: nama varian wajib diisi.`;
+      if (!Number.isFinite(v.price) || v.price < 1000) return `${label}: harga minimal Rp1.000.`;
+      if (!Number.isFinite(v.weight_gram) || v.weight_gram < 1) return `${label}: berat minimal 1 gram.`;
+      if (!Number.isFinite(v.stock_regular) || v.stock_regular < 0) return `${label}: stok tidak boleh negatif.`;
+    }
+    return null;
+  };
+
+  const handleSubmitProduct = (e: React.FormEvent) => {
     e.preventDefault();
+    const validationError = validateProductForm();
+    if (validationError) {
+      setError(validationError);
+      return undefined;
+    }
     return withBusy(async () => {
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch('/admin/products', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: newProduct.name,
-          description: newProduct.description,
-          variants: [
-            {
-              sku: newProduct.sku,
-              name: newProduct.variant_name,
-              price: Number(newProduct.price),
-              weight_gram: Number(newProduct.weight_gram),
-              stock_regular: Number(newProduct.stock_regular),
-            },
-          ],
-        }),
-      });
-      setNewProduct({ name: '', description: '', sku: '', variant_name: 'Default', price: 250000, weight_gram: 500, stock_regular: 20 });
-      setFeedback('Produk baru berhasil dibuat.');
+      const payload = {
+        category_id: productForm.category_id,
+        name: productForm.name.trim(),
+        description: productForm.description.trim() || null,
+        thumbnail_url: productForm.thumbnail_url.trim() || null,
+        is_active: productForm.is_active,
+        variants: productForm.variants.map((v) => ({
+          ...(v.id ? { id: v.id } : {}),
+          sku: v.sku.trim(),
+          name: v.name.trim(),
+          price: Number(v.price),
+          weight_gram: Number(v.weight_gram),
+          stock_regular: Number(v.stock_regular),
+          is_active: v.is_active,
+        })),
+      };
+
+      if (editingProductId) {
+        await apiFetch(`/admin/products/${editingProductId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        setFeedback('Produk diperbarui.');
+      } else {
+        await apiFetch('/admin/products', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setFeedback('Produk baru berhasil dibuat.');
+      }
+      setProductForm(emptyProductForm());
+      setEditingProductId(null);
       await loadAll();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal membuat produk.');
+      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan produk.');
+    }
+    });
+  };
+
+  const startEditProduct = (p: Product) => {
+    setError(null);
+    setFeedback(null);
+    setEditingProductId(p.id);
+    setProductForm({
+      name: p.name,
+      description: p.description ?? '',
+      category_id: p.category_id ?? p.category?.id ?? null,
+      thumbnail_url: p.thumbnail_url ?? '',
+      is_active: p.is_active,
+      variants: p.variants.map((v) => ({
+        id: v.id,
+        sku: v.sku,
+        name: v.name,
+        price: v.price,
+        weight_gram: v.weight_gram,
+        stock_regular: v.stock_regular,
+        is_active: v.is_active,
+      })),
+    });
+  };
+
+  const cancelEditProduct = () => {
+    setEditingProductId(null);
+    setProductForm(emptyProductForm());
+  };
+
+  const updateVariant = (idx: number, patch: Partial<VariantForm>) =>
+    setProductForm((prev) => ({
+      ...prev,
+      variants: prev.variants.map((v, i) => (i === idx ? { ...v, ...patch } : v)),
+    }));
+
+  const handleDeleteProduct = (p: Product) => {
+    setProductToDelete(p);
+  };
+
+  const confirmDeleteProduct = () => {
+    const p = productToDelete;
+    if (!p) return;
+    return withBusy(async () => {
+    setError(null);
+    setFeedback(null);
+    try {
+      await apiFetch(`/admin/products/${p.id}`, { method: 'DELETE' });
+      if (editingProductId === p.id) cancelEditProduct();
+      setFeedback(`Produk "${p.name}" dinonaktifkan.`);
+      setProductToDelete(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal menonaktifkan produk.');
     }
     });
   };
@@ -509,66 +630,178 @@ export default function AdminDashboardPage() {
       {tab === 'products' && (
         <div className="grid items-start gap-6 lg:grid-cols-3">
           <Card className="lg:sticky lg:top-24">
-            <CardHeader eyebrow="Katalog" title="Tambah Produk Baru" description="Satu varian awal; varian lain bisa ditambah kemudian." />
-            <form onSubmit={handleCreateProduct} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
+            <CardHeader
+              eyebrow="Katalog"
+              title={editingProductId ? 'Edit Produk' : 'Tambah Produk Baru'}
+              description="Atur detail produk beserta seluruh variannya."
+              actions={
+                editingProductId ? (
+                  <Button size="sm" variant="secondary" onClick={cancelEditProduct}>
+                    <X className="h-3.5 w-3.5" strokeWidth={2} /> Batal Edit
+                  </Button>
+                ) : undefined
+              }
+            />
+            <form onSubmit={handleSubmitProduct} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
               <Field label="Nama Produk">
                 <Input
                   required
                   placeholder="Mis. Hoodie Oversize Washed Black"
-                  value={newProduct.name}
-                  onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
+                  value={productForm.name}
+                  onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
                 />
               </Field>
               <Field label="Deskripsi">
                 <Textarea
                   placeholder="Bahan, potongan, dan detail produk..."
-                  value={newProduct.description}
-                  onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })}
+                  value={productForm.description}
+                  onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
                   rows={3}
                 />
               </Field>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="SKU Unik">
-                  <Input
-                    required
-                    placeholder="SKU-001"
-                    value={newProduct.sku}
-                    onChange={(e) => setNewProduct({ ...newProduct, sku: e.target.value })}
-                    className="font-mono"
-                  />
+                <Field label="Kategori">
+                  <Select
+                    aria-label="Kategori produk"
+                    value={productForm.category_id ?? ''}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, category_id: e.target.value ? Number(e.target.value) : null })
+                    }
+                  >
+                    <option value="">Tanpa Kategori</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
                 </Field>
-                <Field label="Nama Varian">
+                <Field label="URL Thumbnail (opsional)">
                   <Input
-                    required
-                    placeholder="Default"
-                    value={newProduct.variant_name}
-                    onChange={(e) => setNewProduct({ ...newProduct, variant_name: e.target.value })}
-                  />
-                </Field>
-                <Field label="Harga (Rp)">
-                  <Input
-                    type="number"
-                    required
-                    placeholder="250000"
-                    value={newProduct.price}
-                    onChange={(e) => setNewProduct({ ...newProduct, price: Number(e.target.value) })}
-                    className="tabular-nums"
-                  />
-                </Field>
-                <Field label="Stok Reguler">
-                  <Input
-                    type="number"
-                    required
-                    placeholder="20"
-                    value={newProduct.stock_regular}
-                    onChange={(e) => setNewProduct({ ...newProduct, stock_regular: Number(e.target.value) })}
-                    className="tabular-nums"
+                    type="url"
+                    placeholder="https://..."
+                    value={productForm.thumbnail_url}
+                    onChange={(e) => setProductForm({ ...productForm, thumbnail_url: e.target.value })}
                   />
                 </Field>
               </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Varian Produk</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setProductForm({ ...productForm, variants: [...productForm.variants, emptyVariant()] })}
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2} /> Tambah Varian
+                  </Button>
+                </div>
+                {productForm.variants.map((v, idx) => (
+                  <div key={v.id ?? `new-${idx}`} className="space-y-3 rounded-2xl border border-neutral-200/90 bg-stone-50/80 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-neutral-700">
+                        Varian {idx + 1}
+                        {v.id && <span className="ml-1.5 font-normal text-neutral-400">(tersimpan)</span>}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-600">
+                          <input
+                            type="checkbox"
+                            checked={v.is_active}
+                            onChange={(e) => updateVariant(idx, { is_active: e.target.checked })}
+                            className="h-3.5 w-3.5 rounded border-neutral-300 accent-neutral-950"
+                          />
+                          Aktif
+                        </label>
+                        {!v.id && productForm.variants.length > 1 && (
+                          <Button
+                            size="sm"
+                            variant="dangerSoft"
+                            aria-label={`Hapus varian ${idx + 1}`}
+                            onClick={() =>
+                              setProductForm({ ...productForm, variants: productForm.variants.filter((_, i) => i !== idx) })
+                            }
+                            className="px-2.5"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <Field label="SKU Unik">
+                        <Input
+                          required
+                          placeholder="SKU-001"
+                          value={v.sku}
+                          onChange={(e) => updateVariant(idx, { sku: e.target.value })}
+                          className="px-2.5 py-2 font-mono text-xs"
+                        />
+                      </Field>
+                      <Field label="Nama Varian">
+                        <Input
+                          required
+                          placeholder="Default"
+                          value={v.name}
+                          onChange={(e) => updateVariant(idx, { name: e.target.value })}
+                          className="px-2.5 py-2 text-xs"
+                        />
+                      </Field>
+                      <Field label="Harga (Rp)">
+                        <Input
+                          type="number"
+                          min={1000}
+                          required
+                          value={v.price}
+                          onChange={(e) => updateVariant(idx, { price: Number(e.target.value) })}
+                          className="px-2.5 py-2 text-xs tabular-nums"
+                        />
+                      </Field>
+                      <Field label="Berat (gram)">
+                        <Input
+                          type="number"
+                          min={1}
+                          required
+                          value={v.weight_gram}
+                          onChange={(e) => updateVariant(idx, { weight_gram: Number(e.target.value) })}
+                          className="px-2.5 py-2 text-xs tabular-nums"
+                        />
+                      </Field>
+                      <Field label="Stok Reguler">
+                        <Input
+                          type="number"
+                          min={0}
+                          required
+                          value={v.stock_regular}
+                          onChange={(e) => updateVariant(idx, { stock_regular: Number(e.target.value) })}
+                          className="px-2.5 py-2 text-xs tabular-nums"
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                ))}
+                {editingProductId && (
+                  <p className="text-[11px] leading-relaxed text-neutral-400">
+                    Varian yang sudah tersimpan tidak bisa dihapus dari sini — nonaktifkan lewat centang "Aktif" agar
+                    tidak tampil di katalog.
+                  </p>
+                )}
+              </div>
+
+              <Switch
+                checked={productForm.is_active}
+                onChange={(checked) => setProductForm({ ...productForm, is_active: checked })}
+                label="Produk aktif"
+                description="Produk nonaktif tidak tampil di katalog pembeli."
+              />
               <Button type="submit" disabled={busy} className="w-full">
-                <Plus className="h-4 w-4" strokeWidth={2} />
-                {busy ? 'Menyimpan...' : 'Simpan Produk'}
+                {editingProductId ? (
+                  <Pencil className="h-4 w-4" strokeWidth={2} />
+                ) : (
+                  <Plus className="h-4 w-4" strokeWidth={2} />
+                )}
+                {busy ? 'Menyimpan...' : editingProductId ? 'Simpan Perubahan' : 'Simpan Produk'}
               </Button>
             </form>
           </Card>
@@ -594,10 +827,22 @@ export default function AdminDashboardPage() {
                 )}
                 {products.map((p) => (
                   <div key={p.id} className="px-5 py-5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="font-display text-[15px] font-semibold tracking-tight text-neutral-950">{p.name}</span>
-                      {p.category && <Badge tone="neutral">{p.category.name}</Badge>}
-                      {!p.is_active && <Badge tone="warning">Nonaktif</Badge>}
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="font-display text-[15px] font-semibold tracking-tight text-neutral-950">{p.name}</span>
+                        {p.category && <Badge tone="neutral">{p.category.name}</Badge>}
+                        {!p.is_active && <Badge tone="warning">Nonaktif</Badge>}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button size="sm" variant="secondary" onClick={() => startEditProduct(p)} disabled={busy}>
+                          <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Edit
+                        </Button>
+                        {p.is_active && (
+                          <Button size="sm" variant="dangerSoft" onClick={() => handleDeleteProduct(p)} disabled={busy}>
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={2} /> Nonaktifkan
+                          </Button>
+                        )}
+                      </div>
                     </div>
                     <div className="mt-3 space-y-1.5">
                       {p.variants.map((v) => (
@@ -605,14 +850,17 @@ export default function AdminDashboardPage() {
                           key={v.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-100 bg-stone-50/80 px-3.5 py-2.5 text-xs"
                         >
-                          <span className="text-neutral-600">
+                          <span className="flex flex-wrap items-center gap-1.5 text-neutral-600">
                             <span className="font-mono font-medium text-neutral-800">{v.sku}</span>
-                            <span className="mx-1.5 text-neutral-300">/</span>
+                            <span className="text-neutral-300">/</span>
                             {v.name}
+                            {!v.is_active && <Badge tone="warning">Varian Nonaktif</Badge>}
                           </span>
                           <span className="font-semibold tabular-nums text-neutral-950">
                             {formatRupiah(v.price)}
-                            <span className="ml-2 font-normal text-neutral-500">Stok {v.stock_regular}</span>
+                            <span className="ml-2 font-normal text-neutral-500">
+                              Stok {v.stock_regular} • {v.weight_gram} g
+                            </span>
                           </span>
                         </div>
                       ))}
@@ -949,6 +1197,16 @@ export default function AdminDashboardPage() {
           </div>
         </Card>
       )}
+
+      <ConfirmModal
+        open={productToDelete !== null}
+        title="Nonaktifkan produk?"
+        description={`Produk "${productToDelete?.name ?? ''}" akan dinonaktifkan dan tidak tampil lagi di katalog pembeli. Data produk, varian, dan riwayat pesanan tetap tersimpan, dan produk bisa diaktifkan kembali lewat Edit.`}
+        confirmLabel="Nonaktifkan Produk"
+        busy={busy}
+        onConfirm={confirmDeleteProduct}
+        onClose={() => setProductToDelete(null)}
+      />
 
       <ConfirmModal
         open={warToDelete !== null}
