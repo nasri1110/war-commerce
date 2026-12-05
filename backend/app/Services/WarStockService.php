@@ -84,6 +84,27 @@ LUA;
         }
     }
 
+    public function removeItemFromRedis(int $warEventItemId): void
+    {
+        if (! $this->enabled()) {
+            return;
+        }
+
+        Redis::del($this->key($warEventItemId));
+    }
+
+    public function removeEventFromRedis(WarEvent $event): void
+    {
+        if (! $this->enabled()) {
+            return;
+        }
+
+        $event->loadMissing('items');
+        foreach ($event->items as $item) {
+            Redis::del($this->key($item->id));
+        }
+    }
+
     private function enabled(): bool
     {
         return (bool) config('wardrop.redis_stock_gate', true);

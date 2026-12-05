@@ -88,6 +88,7 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
         Route::get('/war-events', [AdminWarEventController::class, 'index']);
         Route::post('/war-events', [AdminWarEventController::class, 'store']);
         Route::put('/war-events/{id}', [AdminWarEventController::class, 'update']);
+        Route::delete('/war-events/{id}', [AdminWarEventController::class, 'destroy']);
         Route::post('/war-events/{id}/sync-redis', [AdminWarEventController::class, 'syncRedis']);
 
         Route::get('/orders', [AdminOrderController::class, 'index']);

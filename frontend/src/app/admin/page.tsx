@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
@@ -49,7 +49,22 @@ export default function AdminDashboardPage() {
     stock_regular: 20,
   });
 
-  const [newWar, setNewWar] = useState({
+  type WarItemForm = {
+    id?: number;
+    product_variant_id: number;
+    war_price: number;
+    allocated_stock: number;
+    max_qty_per_user: number;
+  };
+
+  const emptyWarItem = (): WarItemForm => ({
+    product_variant_id: 0,
+    war_price: 150000,
+    allocated_stock: 25,
+    max_qty_per_user: 1,
+  });
+
+  const emptyWarForm = () => ({
     title: '',
     description: '',
     start_at: '',
@@ -57,11 +72,17 @@ export default function AdminDashboardPage() {
     allow_cod: false,
     payment_timeout_minutes: 15,
     status: 'active',
-    product_variant_id: 0,
-    war_price: 150000,
-    allocated_stock: 25,
-    max_qty_per_user: 1,
+    items: [emptyWarItem()],
   });
+
+  const [warForm, setWarForm] = useState(emptyWarForm);
+  const [editingWarId, setEditingWarId] = useState<number | null>(null);
+
+  const toLocalInput = (iso: string) => {
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
 
   const loadAll = useCallback(async () => {
     try {
@@ -79,7 +100,11 @@ export default function AdminDashboardPage() {
       setCustomers(usrRes.data.data || []);
 
       const firstVariantId = prodList[0]?.variants[0]?.id || 0;
-      setNewWar((prev) => (prev.product_variant_id === 0 ? { ...prev, product_variant_id: firstVariantId } : prev));
+      setWarForm((prev) =>
+        prev.items[0] && prev.items[0].product_variant_id === 0
+          ? { ...prev, items: prev.items.map((it, i) => (i === 0 ? { ...it, product_variant_id: firstVariantId } : it)) }
+          : prev,
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal memuat panel admin.');
     }
@@ -163,36 +188,90 @@ export default function AdminDashboardPage() {
     });
   };
 
-  const handleCreateWar = (e: React.FormEvent) => {
+  const handleSubmitWar = (e: React.FormEvent) => {
     e.preventDefault();
     return withBusy(async () => {
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch('/admin/war-events', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: newWar.title,
-          description: newWar.description,
-          start_at: new Date(newWar.start_at).toISOString(),
-          end_at: new Date(newWar.end_at).toISOString(),
-          allow_cod: newWar.allow_cod,
-          payment_timeout_minutes: Number(newWar.payment_timeout_minutes),
-          status: newWar.status,
-          items: [
-            {
-              product_variant_id: Number(newWar.product_variant_id),
-              war_price: Number(newWar.war_price),
-              allocated_stock: Number(newWar.allocated_stock),
-              max_qty_per_user: Number(newWar.max_qty_per_user),
-            },
-          ],
-        }),
-      });
-      setFeedback('Event rilis dibuat & stok Redis disinkronkan.');
+      const payload = {
+        title: warForm.title,
+        description: warForm.description,
+        start_at: new Date(warForm.start_at).toISOString(),
+        end_at: new Date(warForm.end_at).toISOString(),
+        allow_cod: warForm.allow_cod,
+        payment_timeout_minutes: Number(warForm.payment_timeout_minutes),
+        status: warForm.status,
+        items: warForm.items.map((it) => ({
+          ...(it.id ? { id: it.id } : {}),
+          product_variant_id: Number(it.product_variant_id),
+          war_price: Number(it.war_price),
+          allocated_stock: Number(it.allocated_stock),
+          max_qty_per_user: Number(it.max_qty_per_user),
+        })),
+      };
+
+      if (editingWarId) {
+        await apiFetch(`/admin/war-events/${editingWarId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        setFeedback('Event rilis diperbarui & stok Redis disinkronkan.');
+      } else {
+        await apiFetch('/admin/war-events', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setFeedback('Event rilis dibuat & stok Redis disinkronkan.');
+      }
+      setWarForm(emptyWarForm());
+      setEditingWarId(null);
       await loadAll();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal membuat event rilis.');
+      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan event rilis.');
+    }
+    });
+  };
+
+  const startEditWar = (ev: WarEvent) => {
+    setError(null);
+    setFeedback(null);
+    setEditingWarId(ev.id);
+    setWarForm({
+      title: ev.title,
+      description: ev.description ?? '',
+      start_at: toLocalInput(ev.start_at),
+      end_at: toLocalInput(ev.end_at),
+      allow_cod: ev.allow_cod,
+      payment_timeout_minutes: ev.payment_timeout_minutes,
+      status: ev.status,
+      items: ev.items.map((it) => ({
+        id: it.id,
+        product_variant_id: it.product_variant.id,
+        war_price: it.war_price,
+        allocated_stock: it.allocated_stock,
+        max_qty_per_user: it.max_qty_per_user,
+      })),
+    });
+  };
+
+  const cancelEditWar = () => {
+    setEditingWarId(null);
+    setWarForm(emptyWarForm());
+  };
+
+  const handleDeleteWar = (ev: WarEvent) => {
+    if (!window.confirm(`Hapus event rilis "${ev.title}"? Tindakan ini tidak bisa dibatalkan.`)) return;
+    return withBusy(async () => {
+    setError(null);
+    setFeedback(null);
+    try {
+      await apiFetch(`/admin/war-events/${ev.id}`, { method: 'DELETE' });
+      if (editingWarId === ev.id) cancelEditWar();
+      setFeedback(`Event rilis "${ev.title}" dihapus.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal menghapus event rilis.');
     }
     });
   };
@@ -438,34 +517,43 @@ export default function AdminDashboardPage() {
 
       {tab === 'war' && (
         <div className="grid gap-6 lg:grid-cols-3">
-          <form onSubmit={handleCreateWar} className="h-fit rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-neutral-950">Jadwalkan Rilis Terbatas</h2>
+          <form onSubmit={handleSubmitWar} className="h-fit rounded-md border border-neutral-200 bg-white p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-neutral-950">
+                {editingWarId ? 'Edit Rilis Terbatas' : 'Jadwalkan Rilis Terbatas'}
+              </h2>
+              {editingWarId && (
+                <button
+                  type="button"
+                  onClick={cancelEditWar}
+                  className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2 py-1 text-[11px] text-neutral-700 hover:border-neutral-900"
+                >
+                  <X className="h-3 w-3" /> Batal Edit
+                </button>
+              )}
+            </div>
             <input
               required
               placeholder="Judul Rilis"
-              value={newWar.title}
-              onChange={(e) => setNewWar({ ...newWar, title: e.target.value })}
+              value={warForm.title}
+              onChange={(e) => setWarForm({ ...warForm, title: e.target.value })}
               className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
             />
-            <select
-              value={newWar.product_variant_id}
-              onChange={(e) => setNewWar({ ...newWar, product_variant_id: Number(e.target.value) })}
+            <textarea
+              placeholder="Deskripsi (opsional)"
+              value={warForm.description}
+              onChange={(e) => setWarForm({ ...warForm, description: e.target.value })}
               className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            >
-              {allVariants.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
+              rows={2}
+            />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="text-[11px] text-neutral-600">
                 Mulai
                 <input
                   type="datetime-local"
                   required
-                  value={newWar.start_at}
-                  onChange={(e) => setNewWar({ ...newWar, start_at: e.target.value })}
+                  value={warForm.start_at}
+                  onChange={(e) => setWarForm({ ...warForm, start_at: e.target.value })}
                   className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
                 />
               </label>
@@ -474,42 +562,142 @@ export default function AdminDashboardPage() {
                 <input
                   type="datetime-local"
                   required
-                  value={newWar.end_at}
-                  onChange={(e) => setNewWar({ ...newWar, end_at: e.target.value })}
+                  value={warForm.end_at}
+                  onChange={(e) => setWarForm({ ...warForm, end_at: e.target.value })}
                   className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
                 />
               </label>
               <label className="text-[11px] text-neutral-600">
-                Harga Rilis (Rp)
-                <input
-                  type="number"
-                  required
-                  value={newWar.war_price}
-                  onChange={(e) => setNewWar({ ...newWar, war_price: Number(e.target.value) })}
+                Status
+                <select
+                  value={warForm.status}
+                  onChange={(e) => setWarForm({ ...warForm, status: e.target.value })}
                   className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
-                />
+                >
+                  <option value="draft">Draft</option>
+                  <option value="scheduled">Terjadwal</option>
+                  <option value="active">Aktif</option>
+                  <option value="ended">Berakhir</option>
+                </select>
               </label>
               <label className="text-[11px] text-neutral-600">
-                Kuota Stok
+                Batas Bayar (menit)
                 <input
                   type="number"
+                  min={3}
+                  max={120}
                   required
-                  value={newWar.allocated_stock}
-                  onChange={(e) => setNewWar({ ...newWar, allocated_stock: Number(e.target.value) })}
+                  value={warForm.payment_timeout_minutes}
+                  onChange={(e) => setWarForm({ ...warForm, payment_timeout_minutes: Number(e.target.value) })}
                   className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
                 />
               </label>
             </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-neutral-600">Item Rilis</span>
+                <button
+                  type="button"
+                  onClick={() => setWarForm({ ...warForm, items: [...warForm.items, { ...emptyWarItem(), product_variant_id: allVariants[0]?.id ?? 0 }] })}
+                  className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2 py-1 text-[11px] text-neutral-700 hover:border-neutral-900"
+                >
+                  <Plus className="h-3 w-3" /> Tambah Item
+                </button>
+              </div>
+              {warForm.items.map((it, idx) => (
+                <div key={it.id ?? `new-${idx}`} className="space-y-2 rounded border border-neutral-200 bg-stone-50 p-3">
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={it.product_variant_id}
+                      onChange={(e) =>
+                        setWarForm({
+                          ...warForm,
+                          items: warForm.items.map((x, i) => (i === idx ? { ...x, product_variant_id: Number(e.target.value) } : x)),
+                        })
+                      }
+                      className="w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
+                    >
+                      {allVariants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                    {warForm.items.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Hapus item"
+                        onClick={() => setWarForm({ ...warForm, items: warForm.items.filter((_, i) => i !== idx) })}
+                        className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 hover:border-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="text-[11px] text-neutral-600">
+                      Harga Rilis (Rp)
+                      <input
+                        type="number"
+                        required
+                        value={it.war_price}
+                        onChange={(e) =>
+                          setWarForm({
+                            ...warForm,
+                            items: warForm.items.map((x, i) => (i === idx ? { ...x, war_price: Number(e.target.value) } : x)),
+                          })
+                        }
+                        className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
+                      />
+                    </label>
+                    <label className="text-[11px] text-neutral-600">
+                      Kuota Stok
+                      <input
+                        type="number"
+                        required
+                        value={it.allocated_stock}
+                        onChange={(e) =>
+                          setWarForm({
+                            ...warForm,
+                            items: warForm.items.map((x, i) => (i === idx ? { ...x, allocated_stock: Number(e.target.value) } : x)),
+                          })
+                        }
+                        className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
+                      />
+                    </label>
+                    <label className="text-[11px] text-neutral-600">
+                      Maks/Akun
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        required
+                        value={it.max_qty_per_user}
+                        onChange={(e) =>
+                          setWarForm({
+                            ...warForm,
+                            items: warForm.items.map((x, i) => (i === idx ? { ...x, max_qty_per_user: Number(e.target.value) } : x)),
+                          })
+                        }
+                        className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
+                      />
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+
             <label className="flex items-center gap-2 text-xs text-neutral-700">
               <input
                 type="checkbox"
-                checked={newWar.allow_cod}
-                onChange={(e) => setNewWar({ ...newWar, allow_cod: e.target.checked })}
+                checked={warForm.allow_cod}
+                onChange={(e) => setWarForm({ ...warForm, allow_cod: e.target.checked })}
               />
               Izinkan COD untuk rilis ini
             </label>
             <button type="submit" disabled={busy} className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
-              {busy ? 'Menyimpan...' : 'Simpan & Sync Redis'}
+              {busy ? 'Menyimpan...' : editingWarId ? 'Simpan Perubahan & Sync Redis' : 'Simpan & Sync Redis'}
             </button>
           </form>
 
@@ -524,14 +712,32 @@ export default function AdminDashboardPage() {
                       {ev.status}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSyncRedis(ev.id)}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => startEditWar(ev)}
                       disabled={busy}
-                    className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2.5 py-1 text-xs text-neutral-700 hover:border-neutral-900"
-                  >
-                    <RefreshCw className="h-3 w-3" /> Sync Redis
-                  </button>
+                      className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2.5 py-1 text-xs text-neutral-700 hover:border-neutral-900"
+                    >
+                      <Pencil className="h-3 w-3" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSyncRedis(ev.id)}
+                      disabled={busy}
+                      className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2.5 py-1 text-xs text-neutral-700 hover:border-neutral-900"
+                    >
+                      <RefreshCw className="h-3 w-3" /> Sync Redis
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWar(ev)}
+                      disabled={busy}
+                      className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs text-red-700 hover:border-red-400"
+                    >
+                      <Trash2 className="h-3 w-3" /> Hapus
+                    </button>
+                  </div>
                 </div>
                 <div className="text-xs text-neutral-500">
                   {formatDateTimeID(ev.start_at)} — {formatDateTimeID(ev.end_at)} • COD: {ev.allow_cod ? 'Ya' : 'Tidak'}

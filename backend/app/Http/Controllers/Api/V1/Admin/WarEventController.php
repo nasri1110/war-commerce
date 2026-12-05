@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Enums\WarEventStatus;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
+use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\WarEvent;
 use App\Models\WarEventItem;
 use App\Services\AuditLogService;
@@ -119,13 +121,16 @@ class WarEventController extends Controller
         }
 
         $oldSnapshot = $event->toArray();
+        $removedItemIds = [];
 
-        $updated = DB::transaction(function () use ($event, $validated, $oldSnapshot, $request): WarEvent {
+        $updated = DB::transaction(function () use ($event, $validated, $oldSnapshot, $request, &$removedItemIds): WarEvent {
             $event->update(collect($validated)->only([
                 'title', 'description', 'banner_url', 'start_at', 'end_at', 'allow_cod', 'payment_timeout_minutes', 'status',
             ])->toArray());
 
             if (isset($validated['items'])) {
+                $keptItemIds = [];
+
                 foreach ($validated['items'] as $itemData) {
                     // remaining_stock can never exceed the allocation;
                     // without this an update could inflate sellable stock
@@ -136,21 +141,57 @@ class WarEventController extends Controller
 
                     if (! empty($itemData['id'])) {
                         $item = WarEventItem::query()->where('war_event_id', $event->id)->findOrFail($itemData['id']);
+                        $keptItemIds[] = $item->id;
+
+                        // Changing which variant an item sells rewrites what
+                        // past orders bought; only allowed before any order
+                        // references the item.
+                        if ((int) $itemData['product_variant_id'] !== (int) $item->product_variant_id
+                            && OrderItem::query()->where('war_event_item_id', $item->id)->exists()) {
+                            throw new ApiException('Varian item tidak bisa diganti karena sudah ada pesanan untuk item ini.', 'ITEM_HAS_ORDERS', 422);
+                        }
+
+                        // Keep sold quantity stable when the allocation
+                        // changes: remaining moves by the same delta unless
+                        // the admin set it explicitly. An allocation below
+                        // what is already sold can never be satisfied.
+                        if (isset($itemData['remaining_stock'])) {
+                            $newRemaining = (int) $itemData['remaining_stock'];
+                        } else {
+                            $newRemaining = $item->remaining_stock + ((int) $itemData['allocated_stock'] - $item->allocated_stock);
+                            if ($newRemaining < 0) {
+                                throw new ApiException('Stok alokasi tidak boleh lebih kecil dari jumlah yang sudah terjual.', 'ALLOCATION_BELOW_SOLD', 422);
+                            }
+                        }
+
                         $item->update([
+                            'product_variant_id' => $itemData['product_variant_id'],
                             'war_price' => $itemData['war_price'],
                             'allocated_stock' => $itemData['allocated_stock'],
-                            'remaining_stock' => $itemData['remaining_stock'] ?? $item->remaining_stock,
+                            'remaining_stock' => $newRemaining,
                             'max_qty_per_user' => $itemData['max_qty_per_user'],
                         ]);
                     } else {
-                        $event->items()->create([
+                        $created = $event->items()->create([
                             'product_variant_id' => $itemData['product_variant_id'],
                             'war_price' => $itemData['war_price'],
                             'allocated_stock' => $itemData['allocated_stock'],
                             'remaining_stock' => $itemData['remaining_stock'] ?? $itemData['allocated_stock'],
                             'max_qty_per_user' => $itemData['max_qty_per_user'],
                         ]);
+                        $keptItemIds[] = $created->id;
                     }
+                }
+
+                // Items left out of the payload are removed, unless an
+                // order already references them (history must stay intact).
+                $staleItems = $event->items()->whereNotIn('id', $keptItemIds)->get();
+                foreach ($staleItems as $staleItem) {
+                    if (OrderItem::query()->where('war_event_item_id', $staleItem->id)->exists()) {
+                        throw new ApiException('Item tidak bisa dihapus karena sudah ada pesanan untuk item ini.', 'ITEM_HAS_ORDERS', 422);
+                    }
+                    $removedItemIds[] = $staleItem->id;
+                    $staleItem->delete();
                 }
             }
 
@@ -160,9 +201,36 @@ class WarEventController extends Controller
             return $fresh;
         });
 
+        foreach ($removedItemIds as $removedItemId) {
+            $this->warStock->removeItemFromRedis($removedItemId);
+        }
         $this->warStock->syncEventToRedis($updated);
 
         return $this->success($updated, 'War Event diperbarui & Redis disinkronkan.');
+    }
+
+    public function destroy(Request $request, int $id): JsonResponse
+    {
+        $event = WarEvent::query()->with('items')->findOrFail($id);
+
+        // Orders keep a nullOnDelete link to the event, but deleting an
+        // event with sales would orphan its order history. Block instead.
+        $hasOrders = Order::query()->where('war_event_id', $event->id)->exists()
+            || OrderItem::query()->whereIn('war_event_item_id', $event->items->pluck('id'))->exists();
+        if ($hasOrders) {
+            throw new ApiException('Event rilis tidak bisa dihapus karena sudah memiliki pesanan. Akhiri event sebagai gantinya.', 'EVENT_HAS_ORDERS', 422);
+        }
+
+        $snapshot = $event->toArray();
+
+        DB::transaction(function () use ($event, $request, $snapshot): void {
+            $this->audit->record($request->user(), 'war_event.deleted', WarEvent::class, $event->id, $snapshot, null);
+            $event->delete();
+        });
+
+        $this->warStock->removeEventFromRedis($event);
+
+        return $this->success(null, 'War Event berhasil dihapus.');
     }
 
     public function syncRedis(Request $request, int $id): JsonResponse

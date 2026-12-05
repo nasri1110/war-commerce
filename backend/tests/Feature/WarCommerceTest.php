@@ -422,6 +422,136 @@ class WarCommerceTest extends TestCase
         $this->assertSame(100000, $items[0]['war_price']);
     }
 
+    public function test_admin_can_delete_war_event_without_orders_but_not_with_orders(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $buyer = User::factory()->create();
+        $this->createAddress($buyer);
+
+        $product = Product::create(['name' => 'Delete Drop', 'slug' => 'delete-drop', 'is_active' => true]);
+        $variant = $product->variants()->create([
+            'sku' => 'DD-1', 'name' => 'Size L', 'price' => 200000,
+            'weight_gram' => 500, 'stock_regular' => 10, 'is_active' => true,
+        ]);
+
+        $makeEvent = function (string $slug) use ($variant): WarEvent {
+            $event = WarEvent::create([
+                'title' => "Event {$slug}", 'slug' => $slug,
+                'start_at' => now()->subMinutes(5), 'end_at' => now()->addHour(),
+                'allow_cod' => false, 'payment_timeout_minutes' => 15,
+                'status' => WarEventStatus::Active,
+            ]);
+            $event->items()->create([
+                'product_variant_id' => $variant->id, 'war_price' => 100000,
+                'allocated_stock' => 5, 'remaining_stock' => 5, 'max_qty_per_user' => 1,
+            ]);
+
+            return $event;
+        };
+
+        // No orders yet: delete succeeds.
+        $empty = $makeEvent('delete-empty');
+        $this->actingAs($admin)->deleteJson("/api/v1/admin/war-events/{$empty->id}")->assertStatus(200);
+        $this->assertDatabaseMissing('war_events', ['id' => $empty->id]);
+
+        // With an order: delete is blocked.
+        $sold = $makeEvent('delete-sold');
+        $soldItem = $sold->items()->firstOrFail();
+        $this->actingAs($buyer)->postJson('/api/v1/cart/items', [
+            'product_variant_id' => $variant->id, 'war_event_item_id' => $soldItem->id, 'qty' => 1,
+        ])->assertStatus(201);
+        $this->actingAs($buyer)->postJson('/api/v1/checkout', [
+            'payment_method' => 'qris', 'address_id' => $buyer->addresses()->firstOrFail()->id,
+            'courier_code' => 'jne', 'courier_service' => 'REG',
+        ])->assertStatus(201);
+
+        $this->actingAs($admin)->deleteJson("/api/v1/admin/war-events/{$sold->id}")
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'EVENT_HAS_ORDERS');
+        $this->assertDatabaseHas('war_events', ['id' => $sold->id]);
+    }
+
+    public function test_war_event_update_adjusts_remaining_stock_by_allocation_delta(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $product = Product::create(['name' => 'Delta Drop', 'slug' => 'delta-drop', 'is_active' => true]);
+        $variant = $product->variants()->create([
+            'sku' => 'DL-1', 'name' => 'Size L', 'price' => 200000,
+            'weight_gram' => 500, 'stock_regular' => 50, 'is_active' => true,
+        ]);
+
+        $event = WarEvent::create([
+            'title' => 'Delta Event', 'slug' => 'delta-event',
+            'start_at' => now()->subMinutes(5), 'end_at' => now()->addHour(),
+            'allow_cod' => false, 'payment_timeout_minutes' => 15,
+            'status' => WarEventStatus::Active,
+        ]);
+        // 10 allocated, 3 sold → 7 remaining.
+        $item = $event->items()->create([
+            'product_variant_id' => $variant->id, 'war_price' => 100000,
+            'allocated_stock' => 10, 'remaining_stock' => 7, 'max_qty_per_user' => 1,
+        ]);
+
+        // Raise allocation 10 → 15: remaining must move 7 → 12 (sold stays 3).
+        $this->actingAs($admin)->putJson("/api/v1/admin/war-events/{$event->id}", [
+            'items' => [[
+                'id' => $item->id, 'product_variant_id' => $variant->id,
+                'war_price' => 100000, 'allocated_stock' => 15, 'max_qty_per_user' => 1,
+            ]],
+        ])->assertStatus(200);
+        $this->assertSame(12, $item->fresh()->remaining_stock);
+
+        // Lower allocation below sold (3) is rejected.
+        $this->actingAs($admin)->putJson("/api/v1/admin/war-events/{$event->id}", [
+            'items' => [[
+                'id' => $item->id, 'product_variant_id' => $variant->id,
+                'war_price' => 100000, 'allocated_stock' => 2, 'max_qty_per_user' => 1,
+            ]],
+        ])->assertStatus(422)->assertJsonPath('error_code', 'ALLOCATION_BELOW_SOLD');
+        $this->assertSame(15, $item->fresh()->allocated_stock);
+    }
+
+    public function test_war_event_update_removes_items_left_out_of_payload(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $product = Product::create(['name' => 'Trim Drop', 'slug' => 'trim-drop', 'is_active' => true]);
+        $variantA = $product->variants()->create([
+            'sku' => 'TR-A', 'name' => 'Size L', 'price' => 200000,
+            'weight_gram' => 500, 'stock_regular' => 10, 'is_active' => true,
+        ]);
+        $variantB = $product->variants()->create([
+            'sku' => 'TR-B', 'name' => 'Size XL', 'price' => 210000,
+            'weight_gram' => 520, 'stock_regular' => 10, 'is_active' => true,
+        ]);
+
+        $event = WarEvent::create([
+            'title' => 'Trim Event', 'slug' => 'trim-event',
+            'start_at' => now()->addDay(), 'end_at' => now()->addDays(2),
+            'allow_cod' => false, 'payment_timeout_minutes' => 15,
+            'status' => WarEventStatus::Scheduled,
+        ]);
+        $itemA = $event->items()->create([
+            'product_variant_id' => $variantA->id, 'war_price' => 100000,
+            'allocated_stock' => 5, 'remaining_stock' => 5, 'max_qty_per_user' => 1,
+        ]);
+        $itemB = $event->items()->create([
+            'product_variant_id' => $variantB->id, 'war_price' => 110000,
+            'allocated_stock' => 5, 'remaining_stock' => 5, 'max_qty_per_user' => 1,
+        ]);
+
+        $this->actingAs($admin)->putJson("/api/v1/admin/war-events/{$event->id}", [
+            'items' => [[
+                'id' => $itemA->id, 'product_variant_id' => $variantA->id,
+                'war_price' => 100000, 'allocated_stock' => 5, 'max_qty_per_user' => 1,
+            ]],
+        ])->assertStatus(200);
+
+        $this->assertDatabaseHas('war_event_items', ['id' => $itemA->id]);
+        $this->assertDatabaseMissing('war_event_items', ['id' => $itemB->id]);
+    }
+
     public function test_gateway_charge_failure_after_commit_restores_stock_and_cancels_order(): void
     {
         $this->app->instance(MockPaymentGateway::class, new class extends MockPaymentGateway
