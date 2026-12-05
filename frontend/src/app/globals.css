@@ -6,3 +6,31 @@ body {
   background-color: #fafaf9;
   color: #111111;
 }
+
+::selection {
+  background-color: #e9d8b6;
+  color: #1c1917;
+}
+
+/* Scrollbar tipis yang menyatu dengan permukaan netral. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d6d3d1 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: #d6d3d1;
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Fokus keyboard yang jelas dan konsisten di seluruh panel. */
+:focus-visible {
+  outline: 2px solid #111111;
+  outline-offset: 2px;
+}
