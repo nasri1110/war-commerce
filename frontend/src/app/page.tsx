@@ -9,6 +9,7 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { CountdownTimer } from '@/components/CountdownTimer';
+import { WishlistButton } from '@/components/WishlistButton';
 import type { Product, WarEvent, WarEventItem } from '@/types/api';
 
 export default function HomePage() {
@@ -211,6 +212,12 @@ export default function HomePage() {
                       <span className="absolute left-2.5 top-2.5 rounded bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-neutral-900 border border-neutral-200">
                         Maks. {item.max_qty_per_user} per akun
                       </span>
+                      <WishlistButton
+                        productId={item.product_variant.product.id}
+                        productName={item.product_variant.product.name}
+                        className="absolute right-2.5 top-2.5 z-10 shadow-soft"
+                        onError={(text) => setFeedback({ type: 'err', text })}
+                      />
                     </div>
 
                     <h3 className="font-semibold text-neutral-950">{item.product_variant.product.name}</h3>
@@ -355,7 +362,12 @@ export default function HomePage() {
                     <div className="text-sm font-bold tabular-nums text-neutral-950">{formatRupiah(minPrice)}</div>
                     <div className="text-[11px] text-neutral-500">Stok: {totalStock}</div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex items-center gap-2">
+                    <WishlistButton
+                      productId={product.id}
+                      productName={product.name}
+                      onError={(text) => setFeedback({ type: 'err', text })}
+                    />
                     <Link
                       href={`/products/${product.slug}`}
                       className="rounded border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-900 hover:text-neutral-950"

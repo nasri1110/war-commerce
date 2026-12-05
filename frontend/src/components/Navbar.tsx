@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, ShoppingBag, User as UserIcon } from 'lucide-react';
+import { Heart, LogOut, ShoppingBag, User as UserIcon } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useWishlist } from '@/lib/wishlist';
 import { NotificationBell } from '@/components/NotificationBell';
 
 export function Navbar() {
   const { user, cart, logout } = useAuth();
+  const { count: wishlistCount } = useWishlist();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -53,6 +55,21 @@ export function Navbar() {
 
         <div className="flex items-center gap-1.5 sm:gap-3">
           {user && <NotificationBell />}
+          {user && (
+            <Link
+              href="/wishlist"
+              className="inline-flex items-center gap-1.5 sm:gap-2 rounded-md border border-neutral-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-medium text-neutral-800 hover:border-neutral-900 transition-colors"
+              aria-label={`Wishlist, ${wishlistCount} produk tersimpan`}
+            >
+              <Heart className="h-3.5 w-3.5" fill={wishlistCount > 0 ? 'currentColor' : 'none'} />
+              <span className="hidden sm:inline">Wishlist</span>
+              {wishlistCount > 0 && (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-neutral-950 px-1 text-[10px] font-semibold text-white">
+                  {wishlistCount}
+                </span>
+              )}
+            </Link>
+          )}
           <Link
             href="/cart"
             className="inline-flex items-center gap-1.5 sm:gap-2 rounded-md border border-neutral-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-medium text-neutral-800 hover:border-neutral-900 transition-colors"
@@ -111,6 +128,9 @@ export function Navbar() {
           </Link>
           <Link href="/orders" className={navLinkClass('/orders')}>
             Pesanan
+          </Link>
+          <Link href="/wishlist" className={navLinkClass('/wishlist')}>
+            Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ''}
           </Link>
           {(user.role === 'admin' || user.role === 'owner') && (
             <Link href="/admin" className={navLinkClass('/admin')}>
