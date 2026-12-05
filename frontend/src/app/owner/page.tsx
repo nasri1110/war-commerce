@@ -12,7 +12,7 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
-import { apiFetch, ApiError } from '@/lib/api';
+import { apiFetch, ApiError, type PaginationMeta } from '@/lib/api';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -25,6 +25,7 @@ import {
   Field,
   Input,
   PageHeader,
+  Pagination,
   ProgressBar,
   StatCard,
   Switch,
@@ -43,6 +44,9 @@ export default function OwnerDashboardPage() {
   const [analytics, setAnalytics] = useState<OwnerAnalytics | null>(null);
   const [admins, setAdmins] = useState<User[]>([]);
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPerPage, setAuditPerPage] = useState(25);
+  const [auditMeta, setAuditMeta] = useState<PaginationMeta | null>(null);
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const [newAdmin, setNewAdmin] = useState({ name: '', email: '', phone: '', password: '' });
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -67,17 +71,18 @@ export default function OwnerDashboardPage() {
       const [anaRes, admRes, logRes, setRes] = await Promise.all([
         apiFetch<OwnerAnalytics>('/owner/analytics'),
         apiFetch<User[]>('/owner/admins'),
-        apiFetch<{ data: AuditLogRecord[] }>('/owner/audit-logs'),
+        apiFetch<{ data: AuditLogRecord[] }>(`/owner/audit-logs?page=${auditPage}&per_page=${auditPerPage}`),
         apiFetch<StoreSettings>('/owner/settings'),
       ]);
       setAnalytics(anaRes.data);
       setAdmins(admRes.data);
       setLogs(logRes.data.data || []);
+      setAuditMeta(logRes.meta.pagination ?? null);
       setSettings(setRes.data);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal memuat dashboard Owner.');
     }
-  }, []);
+  }, [auditPage, auditPerPage]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -157,7 +162,7 @@ export default function OwnerDashboardPage() {
           items={[
             { id: 'analytics', label: 'Analitik & Omzet' },
             { id: 'admins', label: 'Kelola Admin', count: admins.length },
-            { id: 'audit', label: 'Audit Log', count: logs.length },
+            { id: 'audit', label: 'Audit Log', count: auditMeta?.total ?? logs.length },
             { id: 'settings', label: 'Pengaturan Toko' },
           ]}
         />
@@ -400,6 +405,16 @@ export default function OwnerDashboardPage() {
               </div>
             ))}
           </div>
+          <Pagination
+            meta={auditMeta}
+            onPageChange={setAuditPage}
+            onPerPageChange={(n) => {
+              setAuditPerPage(n);
+              setAuditPage(1);
+            }}
+            itemLabel="catatan audit"
+            disabled={busy}
+          />
         </Card>
       )}
 

@@ -8,3 +8,4 @@ export { Toast } from './Toast';
 export { ConfirmModal } from './ConfirmModal';
 export { PageHeader, Tabs } from './PageHeader';
 export { ProgressBar, StatCard } from './StatCard';
+export { Pagination } from './Pagination';

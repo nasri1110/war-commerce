@@ -12,6 +12,8 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
+  SearchX,
   ShoppingBag,
   Trash2,
   Truck,
@@ -19,8 +21,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { apiFetch, ApiError } from '@/lib/api';
-import { formatDateTimeID, formatRupiah } from '@/lib/format';
+import { apiFetch, ApiError, type PaginationMeta } from '@/lib/api';
+import { cn, formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
 import {
@@ -34,6 +36,7 @@ import {
   Field,
   Input,
   PageHeader,
+  Pagination,
   ProgressBar,
   Select,
   Switch,
@@ -69,6 +72,28 @@ export default function AdminDashboardPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [warEvents, setWarEvents] = useState<WarEvent[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
+  // Opsi varian untuk form war: diambil terpisah (per_page besar) agar
+  // dropdown tidak menyusut mengikuti halaman tabel produk.
+  const [productOptions, setProductOptions] = useState<Product[]>([]);
+  // Pagination + pencarian daftar produk.
+  const [productPage, setProductPage] = useState(1);
+  const [productPerPage, setProductPerPage] = useState(15);
+  const [productMeta, setProductMeta] = useState<PaginationMeta | null>(null);
+  // Total produk tanpa filter pencarian, untuk badge tab.
+  const [productTotalAll, setProductTotalAll] = useState<number | null>(null);
+  const [productSearchInput, setProductSearchInput] = useState('');
+  const [productSearch, setProductSearch] = useState('');
+  const [productsLoading, setProductsLoading] = useState(false);
+  // Pagination daftar lain (pesanan, customer, event rilis).
+  const [orderPage, setOrderPage] = useState(1);
+  const [orderPerPage, setOrderPerPage] = useState(15);
+  const [orderMeta, setOrderMeta] = useState<PaginationMeta | null>(null);
+  const [customerPage, setCustomerPage] = useState(1);
+  const [customerPerPage, setCustomerPerPage] = useState(20);
+  const [customerMeta, setCustomerMeta] = useState<PaginationMeta | null>(null);
+  const [warPage, setWarPage] = useState(1);
+  const [warPerPage, setWarPerPage] = useState(15);
+  const [warMeta, setWarMeta] = useState<PaginationMeta | null>(null);
   const [resiInputs, setResiInputs] = useState<Record<number, string>>({});
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -207,33 +232,73 @@ export default function AdminDashboardPage() {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
+  // Daftar produk untuk dropdown varian di form war. Dipisah dari tabel
+  // produk agar pilihan varian tidak terbatas halaman yang sedang dibuka.
+  const loadProductOptions = useCallback(async () => {
+    const res = await apiFetch<{ data: Product[] }>('/admin/products?per_page=100');
+    const options = res.data.data || [];
+    setProductOptions(options);
+
+    const firstVariantId = options[0]?.variants[0]?.id || 0;
+    setWarForm((prev) =>
+      prev.items[0] && prev.items[0].product_variant_id === 0
+        ? { ...prev, items: prev.items.map((it, i) => (i === 0 ? { ...it, product_variant_id: firstVariantId } : it)) }
+        : prev,
+    );
+  }, []);
+
+  const loadProducts = useCallback(async (page: number, perPage: number, search: string) => {
+    setProductsLoading(true);
+    try {
+      const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
+      if (search) params.set('search', search);
+      const res = await apiFetch<{ data: Product[] }>(`/admin/products?${params.toString()}`);
+      const items = res.data.data || [];
+      const meta = res.meta.pagination ?? null;
+
+      // Halaman bisa menjadi kosong bila isinya berubah (mis. produk
+      // diedit keluar dari filter pencarian); mundur satu halaman
+      // daripada menampilkan daftar kosong yang membingungkan.
+      if (items.length === 0 && meta && meta.total > 0 && page > 1) {
+        setProductPage(page - 1);
+        return;
+      }
+
+      setProducts(items);
+      setProductMeta(meta);
+      if (!search && meta) setProductTotalAll(meta.total);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal memuat daftar produk.');
+    } finally {
+      setProductsLoading(false);
+    }
+  }, []);
+
   const loadAll = useCallback(async () => {
     try {
-      const orderPath = statusFilter ? `/admin/orders?status=${statusFilter}` : '/admin/orders';
-      const [ordRes, prodRes, catRes, warRes, usrRes] = await Promise.all([
-        apiFetch<{ data: Order[] }>(orderPath),
-        apiFetch<{ data: Product[] }>('/admin/products'),
+      const orderParams = new URLSearchParams({
+        page: String(orderPage),
+        per_page: String(orderPerPage),
+      });
+      if (statusFilter) orderParams.set('status', statusFilter);
+      const [ordRes, catRes, warRes, usrRes] = await Promise.all([
+        apiFetch<{ data: Order[] }>(`/admin/orders?${orderParams.toString()}`),
         apiFetch<Category[]>('/admin/categories'),
-        apiFetch<{ data: WarEvent[] }>('/admin/war-events'),
-        apiFetch<{ data: User[] }>('/admin/users'),
+        apiFetch<{ data: WarEvent[] }>(`/admin/war-events?page=${warPage}&per_page=${warPerPage}`),
+        apiFetch<{ data: User[] }>(`/admin/users?page=${customerPage}&per_page=${customerPerPage}`),
+        loadProductOptions(),
       ]);
       setOrders(ordRes.data.data || []);
-      const prodList = prodRes.data.data || [];
-      setProducts(prodList);
+      setOrderMeta(ordRes.meta.pagination ?? null);
       setCategories(catRes.data || []);
       setWarEvents(warRes.data.data || []);
+      setWarMeta(warRes.meta.pagination ?? null);
       setCustomers(usrRes.data.data || []);
-
-      const firstVariantId = prodList[0]?.variants[0]?.id || 0;
-      setWarForm((prev) =>
-        prev.items[0] && prev.items[0].product_variant_id === 0
-          ? { ...prev, items: prev.items.map((it, i) => (i === 0 ? { ...it, product_variant_id: firstVariantId } : it)) }
-          : prev,
-      );
+      setCustomerMeta(usrRes.meta.pagination ?? null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal memuat panel admin.');
     }
-  }, [statusFilter]);
+  }, [statusFilter, orderPage, orderPerPage, warPage, warPerPage, customerPage, customerPerPage, loadProductOptions]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -244,6 +309,24 @@ export default function AdminDashboardPage() {
       loadAll();
     }
   }, [user, isLoading, router, loadAll]);
+
+  // Daftar produk dimuat terpisah agar ganti halaman/pencarian tidak
+  // memuat ulang seluruh panel.
+  useEffect(() => {
+    if (!isLoading && user && (user.role === 'admin' || user.role === 'owner')) {
+      loadProducts(productPage, productPerPage, productSearch);
+    }
+  }, [user, isLoading, productPage, productPerPage, productSearch, loadProducts]);
+
+  // Debounce pencarian: ketikan baru berlaku setelah berhenti ~300ms,
+  // dan selalu kembali ke halaman pertama.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setProductSearch(productSearchInput.trim());
+      setProductPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [productSearchInput]);
 
   const handleUpdateOrderStatus = (orderId: number, status: string) =>
     withBusy(async () => {
@@ -349,7 +432,7 @@ export default function AdminDashboardPage() {
       }
       setProductForm(emptyProductForm());
       setEditingProductId(null);
-      await loadAll();
+      await Promise.all([loadProducts(productPage, productPerPage, productSearch), loadProductOptions()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menyimpan produk.');
     }
@@ -410,7 +493,7 @@ export default function AdminDashboardPage() {
       if (editingProductId === p.id) cancelEditProduct();
       setFeedback(`Produk "${p.name}" dinonaktifkan.`);
       setProductToDelete(null);
-      await loadAll();
+      await Promise.all([loadProducts(productPage, productPerPage, productSearch), loadProductOptions()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menonaktifkan produk.');
     }
@@ -542,7 +625,7 @@ export default function AdminDashboardPage() {
 
   if (isLoading || !user) return <DashboardSkeleton />;
 
-  const allVariants = products.flatMap((p) =>
+  const allVariants = productOptions.flatMap((p) =>
     p.variants.map((v) => ({ id: v.id, label: `${p.name} — ${v.name} (${v.sku})` })),
   );
 
@@ -558,10 +641,10 @@ export default function AdminDashboardPage() {
           active={tab}
           onChange={setTab}
           items={[
-            { id: 'orders', label: 'Pesanan', count: orders.length },
-            { id: 'products', label: 'Produk', count: products.length },
-            { id: 'war', label: 'Rilis', count: warEvents.length },
-            { id: 'users', label: 'Customer & COD', count: customers.length },
+            { id: 'orders', label: 'Pesanan', count: orderMeta?.total ?? orders.length },
+            { id: 'products', label: 'Produk', count: productTotalAll ?? products.length },
+            { id: 'war', label: 'Rilis', count: warMeta?.total ?? warEvents.length },
+            { id: 'users', label: 'Customer & COD', count: customerMeta?.total ?? customers.length },
           ]}
         />
       </PageHeader>
@@ -583,7 +666,10 @@ export default function AdminDashboardPage() {
               <Select
                 aria-label="Filter status pesanan"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setOrderPage(1);
+                }}
                 className="w-48 py-2 text-xs"
               >
                 <option value="">Semua Status</option>
@@ -685,6 +771,16 @@ export default function AdminDashboardPage() {
               </div>
             ))}
           </div>
+          <Pagination
+            meta={orderMeta}
+            onPageChange={setOrderPage}
+            onPerPageChange={(n) => {
+              setOrderPerPage(n);
+              setOrderPage(1);
+            }}
+            itemLabel="pesanan"
+            disabled={busy}
+          />
         </Card>
       )}
 
@@ -921,21 +1017,64 @@ export default function AdminDashboardPage() {
             <CardHeader
               eyebrow="Inventaris"
               title="Daftar Produk"
-              description={`${products.length} produk terdaftar di katalog.`}
+              description={`${productTotalAll ?? productMeta?.total ?? products.length} produk terdaftar di katalog.`}
             />
-            <div className="mt-5 border-t border-neutral-100">
+            <div className="px-5 pt-5 sm:px-6">
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+                  strokeWidth={2}
+                />
+                <Input
+                  value={productSearchInput}
+                  onChange={(e) => setProductSearchInput(e.target.value)}
+                  placeholder="Cari nama produk, SKU, atau kategori…"
+                  className="pl-10 pr-10"
+                  aria-label="Cari produk"
+                />
+                {productSearchInput && (
+                  <button
+                    type="button"
+                    onClick={() => setProductSearchInput('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 transition-colors hover:text-neutral-950"
+                    aria-label="Bersihkan pencarian"
+                  >
+                    <X className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                )}
+              </div>
+            </div>
+            <div
+              className={cn(
+                'mt-5 border-t border-neutral-100 transition-opacity duration-150',
+                productsLoading && 'pointer-events-none opacity-50',
+              )}
+            >
               <div className="hidden grid-cols-[1fr_auto] gap-4 px-5 py-3 sm:grid sm:px-6" aria-hidden="true">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Produk & Varian</span>
                 <span className="text-right text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Harga • Stok</span>
               </div>
               <div className="divide-y divide-neutral-100">
-                {products.length === 0 && (
-                  <EmptyState
-                    icon={Package}
-                    title="Belum ada produk"
-                    description="Tambahkan produk pertama lewat formulir di samping untuk mulai mengisi katalog."
-                  />
-                )}
+                {products.length === 0 &&
+                  !productsLoading &&
+                  (productSearch ? (
+                    <EmptyState
+                      icon={SearchX}
+                      title={`Tidak ada produk yang cocok dengan "${productSearch}"`}
+                      description="Coba kata kunci lain, atau bersihkan pencarian untuk melihat semua produk."
+                      action={
+                        <Button size="sm" variant="secondary" onClick={() => setProductSearchInput('')}>
+                          Bersihkan pencarian
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <EmptyState
+                      icon={Package}
+                      title="Belum ada produk"
+                      description="Tambahkan produk pertama lewat formulir di samping untuk mulai mengisi katalog."
+                    />
+                  ))}
                 {products.map((p) => (
                   <div key={p.id} className="px-5 py-5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -988,6 +1127,16 @@ export default function AdminDashboardPage() {
                 ))}
               </div>
             </div>
+            <Pagination
+              meta={productMeta}
+              onPageChange={setProductPage}
+              onPerPageChange={(n) => {
+                setProductPerPage(n);
+                setProductPage(1);
+              }}
+              itemLabel="produk"
+              disabled={productsLoading || busy}
+            />
           </Card>
         </div>
       )}
@@ -1181,7 +1330,7 @@ export default function AdminDashboardPage() {
             <CardHeader
               eyebrow="Jadwal Rilis"
               title="Event Rilis Terbatas"
-              description={`${warEvents.length} event terjadwal di WarDrop.`}
+              description={`${warMeta?.total ?? warEvents.length} event terjadwal di WarDrop.`}
             />
             <div className="mt-5 divide-y divide-neutral-100 border-t border-neutral-100">
               {warEvents.length === 0 && (
@@ -1253,6 +1402,16 @@ export default function AdminDashboardPage() {
                 </div>
               ))}
             </div>
+            <Pagination
+              meta={warMeta}
+              onPageChange={setWarPage}
+              onPerPageChange={(n) => {
+                setWarPerPage(n);
+                setWarPage(1);
+              }}
+              itemLabel="event rilis"
+              disabled={busy}
+            />
           </Card>
         </div>
       )}
@@ -1314,6 +1473,16 @@ export default function AdminDashboardPage() {
               ))}
             </div>
           </div>
+          <Pagination
+            meta={customerMeta}
+            onPageChange={setCustomerPage}
+            onPerPageChange={(n) => {
+              setCustomerPerPage(n);
+              setCustomerPage(1);
+            }}
+            itemLabel="customer"
+            disabled={busy}
+          />
         </Card>
       )}
 
