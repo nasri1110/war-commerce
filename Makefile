@@ -22,4 +22,4 @@ queue-restart:
 	docker compose exec worker php artisan queue:restart
 
 load-test:
-	k6 run tests/load/war-checkout.js
+	k6 run loadtest/war-burst.js

@@ -4,15 +4,22 @@ namespace App\Notifications;
 
 use App\Models\Order;
 use App\Notifications\Concerns\OrderNotificationPayload;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
+use Illuminate\Queue\SerializesModels;
 
 /**
  * Order baru masuk antrean persetujuan admin (pending_approval).
  * Dikirim ke semua user role admin + owner. In-app saja.
+ *
+ * Di-queue (seperti notifikasi pembeli): checkout mode approval adalah
+ * jalur panas saat war — query staff + insert notifikasi per staff tidak
+ * boleh menambah latensi request checkout di tengah burst.
  */
-class AdminNewApprovalQueue extends Notification
+class AdminNewApprovalQueue extends Notification implements ShouldQueue
 {
-    use OrderNotificationPayload;
+    use OrderNotificationPayload, Queueable, SerializesModels;
 
     public function __construct(public readonly Order $order) {}
 
