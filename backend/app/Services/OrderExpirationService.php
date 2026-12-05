@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\DB;
 
 class OrderExpirationService
 {
-    public function __construct(private readonly WarStockService $warStock) {}
+    public function __construct(
+        private readonly WarStockService $warStock,
+        private readonly OrderNotificationService $notifications,
+    ) {}
 
     /**
      * Transition an unpaid/cancellable order and atomically restore reserved stock.
@@ -23,8 +26,12 @@ class OrderExpirationService
         bool $force = false,
     ): ?Order {
         $releasedWarItems = [];
+        // Diisi hanya bila status benar-benar berubah di dalam transaksi
+        // ini, agar releaseOrder yang dipanggil ulang (job/webhook replay)
+        // tidak mengirim notifikasi ganda ke pembeli.
+        $transitionedTo = null;
 
-        $order = DB::transaction(function () use ($orderId, $targetStatus, $webhookPayload, $force, &$releasedWarItems): ?Order {
+        $order = DB::transaction(function () use ($orderId, $targetStatus, $webhookPayload, $force, &$releasedWarItems, &$transitionedTo): ?Order {
             /** @var Order|null $lockedOrder */
             $lockedOrder = Order::query()
                 ->with(['items', 'payment'])
@@ -57,6 +64,8 @@ class OrderExpirationService
                         'raw_webhook_payload' => $webhookPayload ?? $lockedOrder->payment->raw_webhook_payload,
                     ]);
                 }
+
+                $transitionedTo = $targetStatus;
 
                 return $lockedOrder->fresh(['items', 'payment']);
             }
@@ -120,12 +129,21 @@ class OrderExpirationService
                 ]);
             }
 
+            $transitionedTo = $targetStatus;
+
             return $lockedOrder->fresh(['items', 'payment']);
         });
 
         // Release Redis counters only after DB transaction commits successfully
         foreach ($releasedWarItems as $released) {
             $this->warStock->release($released['id'], $released['qty']);
+        }
+
+        // Beri tahu pembeli hanya bila transisi ke Expired/Cancelled
+        // benar-benar terjadi pada panggilan ini. Transisi ke Rejected
+        // tidak dinotifikasi di sini (itu ranah WarApprovalService).
+        if ($order !== null && in_array($transitionedTo, [OrderStatus::Expired, OrderStatus::Cancelled], true)) {
+            $this->notifications->notifyBuyerExpiredOrCancelled($order, $transitionedTo);
         }
 
         return $order;

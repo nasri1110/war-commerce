@@ -1,6 +1,10 @@
 <?php
 
 return [
+    // Base URL frontend untuk tautan di email notifikasi (APP_URL adalah
+    // URL API/backend, bukan halaman yang dibuka pembeli).
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
+
     'payment_driver' => env('PAYMENT_DRIVER', 'mock'), // 'mock' | 'midtrans'
     'redis_stock_gate' => (bool) env('WARDROP_REDIS_STOCK_GATE', true),
 

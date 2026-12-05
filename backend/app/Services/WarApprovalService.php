@@ -32,6 +32,7 @@ class WarApprovalService
         private readonly PaymentService $paymentService,
         private readonly OrderExpirationService $expirationService,
         private readonly AuditLogService $audit,
+        private readonly OrderNotificationService $notifications,
     ) {}
 
     /**
@@ -177,6 +178,11 @@ class WarApprovalService
                 ],
             );
 
+            // Beri tahu pembeli bahwa ia terpilih dan timer bayar berjalan
+            // (in-app + email ter-queue). Kegagalan notifikasi tidak
+            // menggagalkan approve.
+            $this->notifications->notifyBuyerApproved($approved);
+
             return $approved;
         } catch (Throwable $e) {
             foreach ($reservedRedisItems as $reserved) {
@@ -233,6 +239,10 @@ class WarApprovalService
                 'order_number' => $rejected->order_number,
             ],
         );
+
+        // Beri tahu pembeli bahwa ordernya belum terpilih (beserta alasan
+        // bila ada). Kegagalan notifikasi tidak menggagalkan reject.
+        $this->notifications->notifyBuyerRejected($rejected);
 
         return $rejected;
     }

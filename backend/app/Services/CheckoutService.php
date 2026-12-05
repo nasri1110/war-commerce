@@ -29,6 +29,7 @@ class CheckoutService
         private readonly WarStockService $warStock,
         private readonly PaymentService $paymentService,
         private readonly OrderExpirationService $expirationService,
+        private readonly OrderNotificationService $notifications,
     ) {}
 
     public function checkout(
@@ -379,6 +380,13 @@ class CheckoutService
                     $order->id,
                     now()->addMinutes(10),
                 );
+            }
+
+            // Order antrean persetujuan baru: beri tahu admin + owner.
+            // Pengiriman dibungkus OrderNotificationService (try/catch),
+            // jadi kegagalan notifikasi tidak menggagalkan checkout.
+            if ($isApprovalMode) {
+                $this->notifications->notifyAdminsNewApproval($order);
             }
 
             return $order;

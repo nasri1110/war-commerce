@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\AuditLogService;
 use App\Services\OrderExpirationService;
+use App\Services\OrderNotificationService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,7 @@ class OrderController extends Controller
     public function __construct(
         private readonly OrderExpirationService $expirationService,
         private readonly AuditLogService $audit,
+        private readonly OrderNotificationService $notifications,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -145,6 +147,10 @@ class OrderController extends Controller
             $oldValues,
             ['status' => OrderStatus::Shipped->value, 'tracking_number' => $order->tracking_number],
         );
+
+        // Beri tahu pembeli pesanan sudah dikirim (beserta nomor resi).
+        // Kegagalan notifikasi tidak menggagalkan pengiriman.
+        $this->notifications->notifyBuyerShipped($order);
 
         return $this->success($order->fresh(['items', 'payment']), 'Nomor resi disimpan & pesanan ditandai dikirim.');
     }

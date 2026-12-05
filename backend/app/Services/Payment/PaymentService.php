@@ -9,6 +9,7 @@ use App\Exceptions\ApiException;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Services\OrderExpirationService;
+use App\Services\OrderNotificationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -18,6 +19,7 @@ class PaymentService
         private readonly MidtransGateway $midtransGateway,
         private readonly MockPaymentGateway $mockGateway,
         private readonly OrderExpirationService $expirationService,
+        private readonly OrderNotificationService $notifications,
     ) {}
 
     public function gateway(): PaymentGatewayInterface
@@ -175,7 +177,12 @@ class PaymentService
 
     public function markAsPaid(int $orderId, ?array $webhookPayload = null): Order
     {
-        return DB::transaction(function () use ($orderId, $webhookPayload): Order {
+        // Ditandai di dalam transaksi (di bawah row lock) hanya bila
+        // transisi ke Paid benar-benar terjadi pada panggilan ini, agar
+        // webhook yang di-replay tidak mengirim notifikasi ganda.
+        $transitioned = false;
+
+        $order = DB::transaction(function () use ($orderId, $webhookPayload, &$transitioned): Order {
             /** @var Order $order */
             $order = Order::query()->with('payment')->whereKey($orderId)->lockForUpdate()->firstOrFail();
 
@@ -216,7 +223,15 @@ class PaymentService
                 ]);
             }
 
+            $transitioned = true;
+
             return $order->fresh(['items', 'payment']);
         });
+
+        if ($transitioned) {
+            $this->notifications->notifyBuyerPaid($order);
+        }
+
+        return $order;
     }
 }

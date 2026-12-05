@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CatalogController;
 use App\Http\Controllers\Api\V1\CheckoutController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\Owner\AdminAccountController;
 use App\Http\Controllers\Api\V1\Owner\AnalyticsController;
@@ -77,6 +78,12 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
     Route::get('/orders', [OrderController::class, 'index']);
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
     Route::post('/orders/{orderNumber}/simulate-pay', [OrderController::class, 'simulatePay']);
+
+    // Notifikasi in-app (hanya milik user login)
+    Route::get('/notifications', [NotificationController::class, 'index']);
+    Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+    Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead']);
 
     // Admin & Owner Operations
     Route::prefix('admin')->middleware('role:admin,owner')->group(function (): void {
