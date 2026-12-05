@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Services\AuditLogService;
 use App\Traits\ApiResponse;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -43,14 +44,47 @@ class CategoryController extends Controller
         $name = trim($validated['name']);
         $this->assertNameAvailable($name);
 
-        $slug = ! empty($validated['slug'])
-            ? $this->assertSlugAvailable($validated['slug'])
-            : $this->uniqueSlugFromName($name);
+        // Pemeriksaan ketersediaan slug di atas adalah check-then-insert:
+        // dua request bersamaan bisa sama-sama lolos pemeriksaan lalu
+        // bertabrakan di unique index slug. Tabrakan itu harus menjadi
+        // 422 yang bersih (atau slug otomatis berikutnya), bukan 500.
+        if (! empty($validated['slug'])) {
+            $slug = $this->assertSlugAvailable($validated['slug']);
 
-        $category = Category::create([
-            'name' => $name,
-            'slug' => $slug,
-        ]);
+            try {
+                $category = Category::create([
+                    'name' => $name,
+                    'slug' => $slug,
+                ]);
+            } catch (QueryException $e) {
+                if ($this->isUniqueViolation($e)) {
+                    throw new ApiException("Slug \"{$slug}\" sudah digunakan kategori lain.", 'CATEGORY_DUPLICATE', 422);
+                }
+
+                throw $e;
+            }
+        } else {
+            $category = null;
+            for ($attempt = 0; $attempt < 5; $attempt++) {
+                try {
+                    $category = Category::create([
+                        'name' => $name,
+                        'slug' => $this->uniqueSlugFromName($name),
+                    ]);
+                    break;
+                } catch (QueryException $e) {
+                    if (! $this->isUniqueViolation($e)) {
+                        throw $e;
+                    }
+                    // Slug hasil generate baru saja diambil request lain;
+                    // coba lagi dengan akhiran berikutnya.
+                }
+            }
+
+            if ($category === null) {
+                throw new ApiException('Slug kategori bentrok dengan request lain. Silakan coba lagi.', 'CATEGORY_DUPLICATE', 422);
+            }
+        }
 
         $this->audit->record($request->user(), 'category.created', Category::class, $category->id, null, $category->toArray());
 
@@ -82,7 +116,18 @@ class CategoryController extends Controller
             $attributes['slug'] = $this->assertSlugAvailable($validated['slug'], $category->id);
         }
 
-        $category->update($attributes);
+        try {
+            $category->update($attributes);
+        } catch (QueryException $e) {
+            // Race yang sama seperti store(): slug yang baru saja
+            // dinyatakan tersedia bisa diambil request lain sebelum
+            // UPDATE ini jalan.
+            if ($this->isUniqueViolation($e)) {
+                throw new ApiException('Slug sudah digunakan kategori lain.', 'CATEGORY_DUPLICATE', 422);
+            }
+
+            throw $e;
+        }
 
         $fresh = $category->fresh()->loadCount(['products' => fn ($q) => $q->where('is_active', true)]);
         $this->audit->record($request->user(), 'category.updated', Category::class, $category->id, $oldSnapshot, $fresh->toArray());
@@ -146,6 +191,15 @@ class CategoryController extends Controller
         }
 
         return $slug;
+    }
+
+    /**
+     * Pelanggaran unique index: SQLSTATE 23000 (SQLite/MySQL) atau
+     * 23505 (PostgreSQL unique_violation).
+     */
+    private function isUniqueViolation(QueryException $e): bool
+    {
+        return in_array((string) $e->getCode(), ['23000', '23505'], true);
     }
 
     /**

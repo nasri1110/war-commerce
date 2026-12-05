@@ -33,9 +33,11 @@ class CatalogController extends Controller
 
             if ($search = trim((string) $request->query('q', ''))) {
                 // Escape LIKE wildcards so a search for "%" or "_" cannot
-                // act as a match-all pattern.
-                $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
-                $query->where('name', 'like', "%{$escaped}%");
+                // act as a match-all pattern. LOWER() on both sides keeps
+                // the match case-insensitive on PostgreSQL too (plain
+                // LIKE is case-sensitive there, unlike SQLite).
+                $pattern = '%'.mb_strtolower(addcslashes($search, '%_\\')).'%';
+                $query->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$pattern]);
             }
 
             if ($categorySlug = $request->query('category')) {

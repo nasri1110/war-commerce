@@ -47,7 +47,7 @@ class WarEventController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:200'],
             'description' => ['nullable', 'string'],
-            'banner_url' => ['nullable', 'url', 'max:500'],
+            'banner_url' => ['nullable', 'url:http,https', 'max:500'],
             'start_at' => ['required', 'date'],
             'end_at' => ['required', 'date', 'after:start_at'],
             'allow_cod' => ['sometimes', 'boolean'],
@@ -100,7 +100,7 @@ class WarEventController extends Controller
         $validated = $request->validate([
             'title' => ['sometimes', 'string', 'max:200'],
             'description' => ['nullable', 'string'],
-            'banner_url' => ['nullable', 'url', 'max:500'],
+            'banner_url' => ['nullable', 'url:http,https', 'max:500'],
             'start_at' => ['sometimes', 'date'],
             'end_at' => ['sometimes', 'date'],
             'allow_cod' => ['sometimes', 'boolean'],

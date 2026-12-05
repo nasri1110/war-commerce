@@ -28,11 +28,14 @@ class UserController extends Controller
             ->latest('id');
 
         if ($search = trim((string) $request->query('q', ''))) {
-            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
-            $query->where(function ($q) use ($escaped): void {
-                $q->where('name', 'like', "%{$escaped}%")
-                    ->orWhere('email', 'like', "%{$escaped}%")
-                    ->orWhere('phone', 'like', "%{$escaped}%");
+            // Same portable case-insensitive pattern as the product
+            // search: LOWER() on both sides (plain LIKE is
+            // case-sensitive on PostgreSQL), wildcards escaped.
+            $pattern = '%'.mb_strtolower(addcslashes($search, '%_\\')).'%';
+            $query->where(function ($q) use ($pattern): void {
+                $q->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$pattern])
+                    ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '\\'", [$pattern])
+                    ->orWhereRaw("LOWER(phone) LIKE ? ESCAPE '\\'", [$pattern]);
             });
         }
 

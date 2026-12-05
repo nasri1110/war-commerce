@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\AuditLogService;
 use App\Traits\ApiResponse;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -56,11 +57,11 @@ class ProductController extends Controller
             'category_id' => ['required', 'exists:categories,id'],
             'name' => ['required', 'string', 'max:200'],
             'description' => ['required', 'string', 'min:10'],
-            'images' => ['required', 'array', 'min:1'],
-            'images.*' => ['required', 'url', 'max:500'],
-            'thumbnail_url' => ['nullable', 'url', 'max:500'],
+            'images' => ['required', 'array', 'min:1', 'max:20'],
+            'images.*' => ['required', 'url:http,https', 'max:500'],
+            'thumbnail_url' => ['nullable', 'url:http,https', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],
-            'variants' => ['required', 'array', 'min:1'],
+            'variants' => ['required', 'array', 'min:1', 'max:50'],
             'variants.*.sku' => ['required', 'string', 'max:80', 'unique:product_variants,sku'],
             'variants.*.name' => ['required', 'string', 'max:120'],
             'variants.*.price' => ['required', 'integer', 'min:1000'],
@@ -68,37 +69,41 @@ class ProductController extends Controller
             'variants.*.stock_regular' => ['required', 'integer', 'min:0'],
         ]);
 
-        $product = DB::transaction(function () use ($validated, $request): Product {
-            $slug = Str::slug($validated['name']).'-'.strtolower(Str::random(4));
-            $product = Product::create([
-                'category_id' => $validated['category_id'],
-                'name' => $validated['name'],
-                'slug' => $slug,
-                'description' => $validated['description'],
-                // The first gallery image is the main image shown on
-                // catalog cards, so thumbnail_url mirrors it.
-                'thumbnail_url' => $validated['images'][0],
-                'is_active' => $validated['is_active'] ?? true,
-            ]);
-
-            $this->syncImages($product, $validated['images']);
-
-            foreach ($validated['variants'] as $variantData) {
-                $this->assertSkuAvailable(strtoupper($variantData['sku']));
-                $product->variants()->create([
-                    'sku' => strtoupper($variantData['sku']),
-                    'name' => $variantData['name'],
-                    'price' => $variantData['price'],
-                    'weight_gram' => $variantData['weight_gram'],
-                    'stock_regular' => $variantData['stock_regular'],
-                    'is_active' => true,
+        try {
+            $product = DB::transaction(function () use ($validated, $request): Product {
+                $slug = Str::slug($validated['name']).'-'.strtolower(Str::random(4));
+                $product = Product::create([
+                    'category_id' => $validated['category_id'],
+                    'name' => $validated['name'],
+                    'slug' => $slug,
+                    'description' => $validated['description'],
+                    // The first gallery image is the main image shown on
+                    // catalog cards, so thumbnail_url mirrors it.
+                    'thumbnail_url' => $validated['images'][0],
+                    'is_active' => $validated['is_active'] ?? true,
                 ]);
-            }
 
-            $this->audit->record($request->user(), 'product.created', Product::class, $product->id, null, $product->load('variants')->toArray());
+                $this->syncImages($product, $validated['images']);
 
-            return $product->load(['category', 'variants', 'images']);
-        });
+                foreach ($validated['variants'] as $variantData) {
+                    $this->assertSkuAvailable(strtoupper($variantData['sku']));
+                    $product->variants()->create([
+                        'sku' => strtoupper($variantData['sku']),
+                        'name' => $variantData['name'],
+                        'price' => $variantData['price'],
+                        'weight_gram' => $variantData['weight_gram'],
+                        'stock_regular' => $variantData['stock_regular'],
+                        'is_active' => true,
+                    ]);
+                }
+
+                $this->audit->record($request->user(), 'product.created', Product::class, $product->id, null, $product->load('variants')->toArray());
+
+                return $product->load(['category', 'variants', 'images']);
+            });
+        } catch (QueryException $e) {
+            $this->throwOnUniqueViolation($e);
+        }
 
         return $this->created($product, 'Produk berhasil dibuat.');
     }
@@ -121,11 +126,11 @@ class ProductController extends Controller
             'category_id' => ['sometimes', 'required', 'exists:categories,id'],
             'name' => ['sometimes', 'required', 'string', 'max:200'],
             'description' => ['sometimes', 'required', 'string', 'min:10'],
-            'images' => ['sometimes', 'array', 'min:1'],
-            'images.*' => ['required', 'url', 'max:500'],
-            'thumbnail_url' => ['nullable', 'url', 'max:500'],
+            'images' => ['sometimes', 'array', 'min:1', 'max:20'],
+            'images.*' => ['required', 'url:http,https', 'max:500'],
+            'thumbnail_url' => ['nullable', 'url:http,https', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],
-            'variants' => ['sometimes', 'array', 'min:1'],
+            'variants' => ['sometimes', 'array', 'min:1', 'max:50'],
             'variants.*.id' => ['nullable', 'integer'],
             'variants.*.sku' => ['required_with:variants', 'string', 'max:80'],
             'variants.*.name' => ['required_with:variants', 'string', 'max:120'],
@@ -137,55 +142,59 @@ class ProductController extends Controller
 
         $oldSnapshot = $product->toArray();
 
-        $updated = DB::transaction(function () use ($product, $validated, $oldSnapshot, $request): Product {
-            $attributes = collect($validated)->only(['category_id', 'name', 'description', 'is_active'])->toArray();
+        try {
+            $updated = DB::transaction(function () use ($product, $validated, $oldSnapshot, $request): Product {
+                $attributes = collect($validated)->only(['category_id', 'name', 'description', 'is_active'])->toArray();
 
-            // Gallery is the source of truth for images; thumbnail_url
-            // always mirrors the first gallery image. A lone
-            // thumbnail_url (legacy payload) becomes a one-image
-            // gallery so the two never diverge.
-            if (isset($validated['images'])) {
-                $this->syncImages($product, $validated['images']);
-                $attributes['thumbnail_url'] = $validated['images'][0];
-            } elseif (! empty($validated['thumbnail_url'])) {
-                $this->syncImages($product, [$validated['thumbnail_url']]);
-                $attributes['thumbnail_url'] = $validated['thumbnail_url'];
-            }
+                // Gallery is the source of truth for images; thumbnail_url
+                // always mirrors the first gallery image. A lone
+                // thumbnail_url (legacy payload) becomes a one-image
+                // gallery so the two never diverge.
+                if (isset($validated['images'])) {
+                    $this->syncImages($product, $validated['images']);
+                    $attributes['thumbnail_url'] = $validated['images'][0];
+                } elseif (! empty($validated['thumbnail_url'])) {
+                    $this->syncImages($product, [$validated['thumbnail_url']]);
+                    $attributes['thumbnail_url'] = $validated['thumbnail_url'];
+                }
 
-            $product->update($attributes);
+                $product->update($attributes);
 
-            if (isset($validated['variants'])) {
-                foreach ($validated['variants'] as $vData) {
-                    if (! empty($vData['id'])) {
-                        $variant = ProductVariant::query()->where('product_id', $product->id)->findOrFail($vData['id']);
-                        $this->assertSkuAvailable(strtoupper($vData['sku']), $variant->id);
-                        $variant->update([
-                            'sku' => strtoupper($vData['sku']),
-                            'name' => $vData['name'],
-                            'price' => $vData['price'],
-                            'weight_gram' => $vData['weight_gram'],
-                            'stock_regular' => $vData['stock_regular'],
-                            'is_active' => $vData['is_active'] ?? $variant->is_active,
-                        ]);
-                    } else {
-                        $this->assertSkuAvailable(strtoupper($vData['sku']));
-                        $product->variants()->create([
-                            'sku' => strtoupper($vData['sku']),
-                            'name' => $vData['name'],
-                            'price' => $vData['price'],
-                            'weight_gram' => $vData['weight_gram'],
-                            'stock_regular' => $vData['stock_regular'],
-                            'is_active' => $vData['is_active'] ?? true,
-                        ]);
+                if (isset($validated['variants'])) {
+                    foreach ($validated['variants'] as $vData) {
+                        if (! empty($vData['id'])) {
+                            $variant = ProductVariant::query()->where('product_id', $product->id)->findOrFail($vData['id']);
+                            $this->assertSkuAvailable(strtoupper($vData['sku']), $variant->id);
+                            $variant->update([
+                                'sku' => strtoupper($vData['sku']),
+                                'name' => $vData['name'],
+                                'price' => $vData['price'],
+                                'weight_gram' => $vData['weight_gram'],
+                                'stock_regular' => $vData['stock_regular'],
+                                'is_active' => $vData['is_active'] ?? $variant->is_active,
+                            ]);
+                        } else {
+                            $this->assertSkuAvailable(strtoupper($vData['sku']));
+                            $product->variants()->create([
+                                'sku' => strtoupper($vData['sku']),
+                                'name' => $vData['name'],
+                                'price' => $vData['price'],
+                                'weight_gram' => $vData['weight_gram'],
+                                'stock_regular' => $vData['stock_regular'],
+                                'is_active' => $vData['is_active'] ?? true,
+                            ]);
+                        }
                     }
                 }
-            }
 
-            $fresh = $product->fresh(['category', 'variants', 'images']);
-            $this->audit->record($request->user(), 'product.updated', Product::class, $product->id, $oldSnapshot, $fresh->toArray());
+                $fresh = $product->fresh(['category', 'variants', 'images']);
+                $this->audit->record($request->user(), 'product.updated', Product::class, $product->id, $oldSnapshot, $fresh->toArray());
 
-            return $fresh;
-        });
+                return $fresh;
+            });
+        } catch (QueryException $e) {
+            $this->throwOnUniqueViolation($e);
+        }
 
         return $this->success($updated, 'Produk diperbarui.');
     }
@@ -216,6 +225,14 @@ class ProductController extends Controller
         ]);
 
         $path = $validated['image']->store('products', 'public');
+
+        // Disk public dikonfigurasi throw=false, jadi kegagalan tulis
+        // (mis. disk penuh) kembali sebagai false, bukan exception.
+        // Tanpa guard ini respons akan membawa path false / meledak
+        // saat Storage::url() dipanggil.
+        if ($path === false) {
+            throw new ApiException('Gagal menyimpan gambar. Silakan coba lagi.', 'UPLOAD_FAILED', 500);
+        }
 
         $this->audit->record($request->user(), 'product.image_uploaded', Product::class, null, null, [
             'path' => $path,
@@ -252,6 +269,30 @@ class ProductController extends Controller
      * the database instead of a clean 422. Checked inside the same
      * transaction, so duplicates within one request are caught too.
      */
+    /**
+     * assertSkuAvailable() dan slug acak adalah check-then-insert:
+     * request bersamaan bisa menyelinap di antara pemeriksaan dan
+     * INSERT lalu menabrak unique index. Ubah tabrakan itu menjadi
+     * 422 yang bersih, bukan 500. Transaksi sudah rollback saat
+     * exception ini tertangkap, jadi tidak ada produk setengah jadi.
+     */
+    private function throwOnUniqueViolation(QueryException $e): never
+    {
+        if (in_array((string) $e->getCode(), ['23000', '23505'], true)) {
+            $message = strtolower($e->getMessage());
+
+            if (str_contains($message, 'sku')) {
+                throw new ApiException('SKU sudah digunakan varian lain.', 'SKU_DUPLICATE', 422);
+            }
+
+            if (str_contains($message, 'slug')) {
+                throw new ApiException('Slug produk bentrok dengan produk lain. Silakan coba lagi.', 'SLUG_DUPLICATE', 422);
+            }
+        }
+
+        throw $e;
+    }
+
     private function assertSkuAvailable(string $sku, ?int $ignoreVariantId = null): void
     {
         $exists = ProductVariant::query()
