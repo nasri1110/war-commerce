@@ -10,6 +10,7 @@ import {
   Download,
   Hourglass,
   ImagePlus,
+  Landmark,
   Package,
   Pencil,
   Plus,
@@ -53,6 +54,7 @@ import {
   needsRefundChoice,
   refundMethodLabel,
 } from '@/lib/refund';
+import { getManualProofMeta, needsManualVerification } from '@/lib/manualPayment';
 import { canPrintShippingLabel } from '@/lib/shippingLabel';
 import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -545,6 +547,49 @@ export default function AdminDashboardPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal memproses refund.');
     }
+    });
+  };
+
+  // Pesanan Transfer Manual yang menunggu keputusan verifikasi bukti.
+  const [manualConfirmTarget, setManualConfirmTarget] = useState<Order | null>(null);
+  const [manualRejectTarget, setManualRejectTarget] = useState<Order | null>(null);
+  const [manualRejectReason, setManualRejectReason] = useState('');
+
+  const confirmManualPayment = () => {
+    const target = manualConfirmTarget;
+    if (!target) return;
+    return withBusy(async () => {
+      setError(null);
+      setFeedback(null);
+      try {
+        await apiFetch(`/admin/orders/${target.id}/confirm-manual-payment`, { method: 'POST' });
+        setFeedback(`Pembayaran Transfer Manual pesanan ${target.order_number} terkonfirmasi lunas.`);
+        setManualConfirmTarget(null);
+        await loadAll();
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Gagal mengonfirmasi pembayaran manual.');
+      }
+    });
+  };
+
+  const confirmRejectManualProof = () => {
+    const target = manualRejectTarget;
+    if (!target) return;
+    return withBusy(async () => {
+      setError(null);
+      setFeedback(null);
+      try {
+        await apiFetch(`/admin/orders/${target.id}/reject-manual-proof`, {
+          method: 'POST',
+          body: JSON.stringify({ reason: manualRejectReason.trim() || undefined }),
+        });
+        setFeedback(`Bukti transfer pesanan ${target.order_number} ditolak. Pembeli diminta unggah ulang.`);
+        setManualRejectTarget(null);
+        setManualRejectReason('');
+        await loadAll();
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Gagal menolak bukti transfer.');
+      }
     });
   };
 
@@ -1235,8 +1280,75 @@ export default function AdminDashboardPage() {
                     </span>
                     <StatusBadge status={order.status} />
                     <RefundBadge status={order.refund_status} />
+                    {order.payment_method === 'manual_transfer' && order.status === 'pending_payment' && (
+                      <Badge tone={getManualProofMeta(order.manual_proof_status).tone}>
+                        <Landmark className="h-3 w-3" strokeWidth={2} />
+                        {needsManualVerification(order)
+                          ? 'Menunggu Verifikasi Transfer'
+                          : getManualProofMeta(order.manual_proof_status).label}
+                      </Badge>
+                    )}
                   </div>
                 </div>
+
+                {order.payment_method === 'manual_transfer' && order.status === 'pending_payment' && (
+                  <div className="flex flex-wrap items-start gap-4 rounded-2xl border border-neutral-200/90 bg-stone-50/80 p-4">
+                    {order.manual_proof_url ? (
+                      <a
+                        href={order.manual_proof_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Klik untuk memperbesar bukti transfer"
+                        className="relative block h-28 w-28 shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white"
+                      >
+                        <Image src={order.manual_proof_url} alt={`Bukti transfer ${order.order_number}`} fill sizes="112px" className="object-cover" unoptimized />
+                      </a>
+                    ) : (
+                      <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white px-2 text-center text-[11px] text-neutral-400">
+                        Belum ada bukti
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p className="text-xs font-semibold text-neutral-900">
+                        Transfer Manual • {getManualProofMeta(order.manual_proof_status).label}
+                      </p>
+                      {order.manual_proof_uploaded_at && (
+                        <p className="text-xs text-neutral-500">
+                          Bukti diunggah {formatDateTimeID(order.manual_proof_uploaded_at)}
+                        </p>
+                      )}
+                      {order.manual_proof_status === 'rejected' && (
+                        <p className="text-xs text-red-700">
+                          Bukti ditolak{order.manual_proof_rejection_reason ? `: ${order.manual_proof_rejection_reason}` : ''}.
+                          Menunggu pembeli mengunggah ulang.
+                        </p>
+                      )}
+                      {order.manual_proof_status === 'none' || !order.manual_proof_status ? (
+                        <p className="text-xs text-neutral-500">Pembeli belum mengunggah bukti transfer.</p>
+                      ) : null}
+                      {needsManualVerification(order) && (
+                        <div className="flex flex-wrap gap-2 pt-1.5">
+                          <Button size="sm" onClick={() => setManualConfirmTarget(order)} disabled={busy}>
+                            <CheckCheck className="h-3.5 w-3.5" strokeWidth={2} />
+                            Konfirmasi Lunas
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="dangerSoft"
+                            onClick={() => {
+                              setManualRejectTarget(order);
+                              setManualRejectReason('');
+                            }}
+                            disabled={busy}
+                          >
+                            <X className="h-3.5 w-3.5" strokeWidth={2} />
+                            Tolak Bukti
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2">
                   {order.status === 'paid' && (
@@ -2660,6 +2772,110 @@ export default function AdminDashboardPage() {
           </dl>
         )}
       </ConfirmModal>
+
+      <ConfirmModal
+        open={manualConfirmTarget !== null}
+        title={`Konfirmasi lunas pesanan ${manualConfirmTarget?.order_number ?? ''}?`}
+        description="Pastikan dana transfer sudah benar-benar masuk ke rekening toko dengan nominal yang tepat sebelum mengonfirmasi. Pesanan akan berubah menjadi lunas dan bisa diproses."
+        confirmLabel="Ya, Konfirmasi Lunas"
+        busy={busy}
+        onConfirm={confirmManualPayment}
+        onClose={() => setManualConfirmTarget(null)}
+      >
+        {manualConfirmTarget && (
+          <div className="mt-4 space-y-3 rounded-2xl border border-neutral-200/90 bg-stone-50/80 p-4 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-neutral-500">Nominal pesanan</span>
+              <span className="font-display font-semibold tabular-nums text-neutral-950">
+                {formatRupiah(manualConfirmTarget.total_amount)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-neutral-500">Pembeli</span>
+              <span className="font-medium text-neutral-900">{manualConfirmTarget.user?.name ?? '-'}</span>
+            </div>
+            {manualConfirmTarget.manual_proof_url && (
+              <a
+                href={manualConfirmTarget.manual_proof_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="relative block h-44 w-full overflow-hidden rounded-xl border border-neutral-200 bg-white"
+              >
+                <Image
+                  src={manualConfirmTarget.manual_proof_url}
+                  alt={`Bukti transfer ${manualConfirmTarget.order_number}`}
+                  fill
+                  sizes="400px"
+                  className="object-contain"
+                  unoptimized
+                />
+              </a>
+            )}
+          </div>
+        )}
+      </ConfirmModal>
+
+      {manualRejectTarget !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-neutral-950/45 p-4 backdrop-blur-sm sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tolak bukti transfer"
+          onClick={() => {
+            if (!busy) setManualRejectTarget(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-base font-semibold tracking-tight text-neutral-950">
+              Tolak bukti transfer pesanan {manualRejectTarget.order_number}?
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-neutral-600">
+              Pembeli akan diminta memeriksa transfernya dan mengunggah ulang bukti yang benar. Pesanan tetap
+              menunggu pembayaran sampai batas waktunya.
+            </p>
+            {manualRejectTarget.manual_proof_url && (
+              <a
+                href={manualRejectTarget.manual_proof_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="relative mt-4 block h-40 w-full overflow-hidden rounded-xl border border-neutral-200 bg-stone-50"
+              >
+                <Image
+                  src={manualRejectTarget.manual_proof_url}
+                  alt={`Bukti transfer ${manualRejectTarget.order_number}`}
+                  fill
+                  sizes="400px"
+                  className="object-contain"
+                  unoptimized
+                />
+              </a>
+            )}
+            <div className="mt-4">
+              <Field label="Alasan penolakan (opsional, terlihat oleh pembeli)">
+                <Textarea
+                  value={manualRejectReason}
+                  onChange={(e) => setManualRejectReason(e.target.value)}
+                  rows={3}
+                  maxLength={300}
+                  placeholder="Mis. nominal transfer tidak sesuai / bukti tidak terbaca."
+                />
+              </Field>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setManualRejectTarget(null)} disabled={busy}>
+                Batal
+              </Button>
+              <Button variant="dangerSoft" onClick={confirmRejectManualProof} disabled={busy}>
+                <X className="h-3.5 w-3.5" strokeWidth={2} />
+                {busy ? 'Menolak...' : 'Tolak Bukti'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {rejectTarget !== null && (
         <div

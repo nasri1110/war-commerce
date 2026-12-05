@@ -45,7 +45,8 @@ export function refundMethodLabel(method: RefundMethod | string | null | undefin
 /**
  * Metode refund yang akan dipakai, diturunkan dari metode bayar pesanan:
  * QRIS/VA kembali lewat gateway (VA butuh rekening tujuan dari pembeli),
- * COD mengikuti pilihan pembeli (transfer manual atau saldo toko).
+ * COD dan Transfer Manual mengikuti pilihan pembeli (transfer manual
+ * atau saldo toko) karena keduanya tidak punya jalur gateway.
  */
 export function describeRefundMethod(order: Pick<Order, 'payment_method' | 'refund_method'>): string {
   if (order.refund_method) return refundMethodLabel(order.refund_method);
@@ -55,6 +56,7 @@ export function describeRefundMethod(order: Pick<Order, 'payment_method' | 'refu
     case 'va':
       return 'Via Payment Gateway ke Rekening Tujuan';
     case 'cod':
+    case 'manual_transfer':
       return 'Menunggu Pilihan Pembeli (Transfer / Saldo Toko)';
     case 'store_credit':
       return 'Saldo Toko (lunas penuh dengan saldo)';
@@ -121,16 +123,24 @@ function buyerActionOpen(refundStatus: RefundStatus | string | null | undefined)
   return refundStatus === 'none' || refundStatus === 'pending' || refundStatus == null;
 }
 
-/** Pembeli COD masih harus memilih tujuan refund (transfer vs saldo toko). */
+/**
+ * Pembeli COD / Transfer Manual masih harus memilih tujuan refund
+ * (transfer vs saldo toko).
+ */
 export function needsRefundChoice(
   order: Pick<Order, 'payment_method' | 'refund_status' | 'refund_method'>,
 ): boolean {
-  return buyerActionOpen(order.refund_status) && order.payment_method === 'cod' && !order.refund_method;
+  return (
+    buyerActionOpen(order.refund_status) &&
+    (order.payment_method === 'cod' || order.payment_method === 'manual_transfer') &&
+    !order.refund_method
+  );
 }
 
 /**
  * Pembeli masih harus mengisi rekening tujuan: refund VA selalu butuh
- * rekening, refund COD hanya bila pembeli memilih transfer manual.
+ * rekening, refund COD / Transfer Manual hanya bila pembeli memilih
+ * jalur transfer manual.
  */
 export function needsRefundAccount(
   order: Pick<
@@ -151,7 +161,8 @@ export function needsRefundAccount(
 
 /**
  * Aksi yang masih ditunggu dari pembeli pada pesanan lunas belum dikirim:
- * 'choice' (COD memilih jalur), 'account' (isi rekening tujuan), atau null.
+ * 'choice' (COD / Transfer Manual memilih jalur), 'account' (isi rekening
+ * tujuan), atau null.
  * Mengisi data mengubah refund_status menjadi pending di server.
  */
 export function buyerRefundAction(
@@ -311,6 +322,8 @@ export function paymentMethodLabel(method: PaymentMethod | string): string {
       return 'Virtual Account';
     case 'cod':
       return 'COD (Bayar di Tempat)';
+    case 'manual_transfer':
+      return 'Transfer Manual';
     case 'store_credit':
       return 'Saldo Toko';
     default:

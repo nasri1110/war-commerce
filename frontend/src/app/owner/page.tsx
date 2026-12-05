@@ -493,7 +493,7 @@ export default function OwnerDashboardPage() {
           <CardHeader
             eyebrow="Konfigurasi"
             title="Aturan Toko & Rilis"
-            description="Batas pembayaran, kebijakan COD, dan tarif dasar yang berlaku di seluruh WarDrop."
+            description="Metode pembayaran, batas pembayaran, kebijakan COD, dan tarif dasar yang berlaku di seluruh WarDrop."
           />
           <form onSubmit={handleSaveSettings} className="space-y-5 px-5 pb-6 pt-5 sm:px-6">
             <div className="grid gap-5 sm:grid-cols-2">
@@ -552,6 +552,70 @@ export default function OwnerDashboardPage() {
                   max={1000}
                   value={settings.low_stock_threshold ?? 5}
                   onChange={(e) => setSettings({ ...settings, low_stock_threshold: Number(e.target.value) })}
+                  className="tabular-nums"
+                />
+              </Field>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">
+                Metode Pembayaran di Checkout
+              </p>
+              <Switch
+                checked={settings.payment_qris_enabled ?? true}
+                onChange={(checked) => setSettings({ ...settings, payment_qris_enabled: checked })}
+                label="Aktifkan QRIS"
+                description="Pembayaran QRIS instan lewat payment gateway."
+              />
+              <Switch
+                checked={settings.payment_va_enabled ?? true}
+                onChange={(checked) => setSettings({ ...settings, payment_va_enabled: checked })}
+                label="Aktifkan Virtual Account"
+                description="Pembayaran Virtual Account bank lewat payment gateway."
+              />
+              <Switch
+                checked={settings.payment_manual_transfer_enabled ?? false}
+                onChange={(checked) => setSettings({ ...settings, payment_manual_transfer_enabled: checked })}
+                label="Aktifkan Transfer Manual"
+                description="Pembeli transfer ke rekening toko lalu upload bukti; admin memverifikasi sebelum pesanan lunas. Untuk klien siswa disarankan Transfer Manual + COD aktif (tanpa biaya gateway)."
+              />
+              <Switch
+                checked={settings.payment_cod_enabled ?? true}
+                onChange={(checked) => setSettings({ ...settings, payment_cod_enabled: checked })}
+                label="Aktifkan COD (Bayar di Tempat)"
+                description="Metode COD tampil di checkout (tetap mengikuti kebijakan COD di bawah)."
+              />
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Nama Bank Transfer Manual" hint="Tampil ke pembeli pada instruksi Transfer Manual.">
+                <Input
+                  value={settings.manual_bank_name ?? ''}
+                  onChange={(e) => setSettings({ ...settings, manual_bank_name: e.target.value })}
+                  placeholder="Mis. BCA / DANA / SeaBank"
+                />
+              </Field>
+              <Field label="Nomor Rekening Transfer Manual" hint="Nomor rekening/e-wallet toko tujuan transfer.">
+                <Input
+                  value={settings.manual_bank_account_number ?? ''}
+                  onChange={(e) => setSettings({ ...settings, manual_bank_account_number: e.target.value })}
+                  placeholder="Mis. 1234567890"
+                  className="tabular-nums"
+                />
+              </Field>
+              <Field label="Atas Nama Rekening" hint="Nama pemilik rekening tujuan transfer.">
+                <Input
+                  value={settings.manual_bank_account_holder ?? ''}
+                  onChange={(e) => setSettings({ ...settings, manual_bank_account_holder: e.target.value })}
+                  placeholder="Mis. WarDrop Official"
+                />
+              </Field>
+              <Field label="Batas Waktu Bayar Transfer Manual (Menit)" hint="Batas transfer + upload bukti sebelum pesanan kedaluwarsa.">
+                <Input
+                  type="number"
+                  min={1}
+                  value={settings.manual_transfer_timeout_minutes ?? 1440}
+                  onChange={(e) => setSettings({ ...settings, manual_transfer_timeout_minutes: Number(e.target.value) })}
                   className="tabular-nums"
                 />
               </Field>

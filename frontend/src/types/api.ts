@@ -1,5 +1,26 @@
 export type UserRole = 'owner' | 'admin' | 'user';
-export type PaymentMethod = 'qris' | 'va' | 'cod' | 'store_credit';
+export type PaymentMethod = 'qris' | 'va' | 'cod' | 'store_credit' | 'manual_transfer';
+
+/** Status verifikasi bukti transfer untuk pesanan Transfer Manual. */
+export type ManualProofStatus = 'none' | 'pending' | 'rejected' | 'verified';
+
+/**
+ * Respons GET /payment-methods (publik): metode bayar yang aktif di toko
+ * beserta rekening tujuan untuk Transfer Manual.
+ */
+export interface PaymentMethodsResponse {
+  methods: {
+    qris: boolean;
+    va: boolean;
+    manual_transfer: boolean;
+    cod: boolean;
+  };
+  manual_bank: {
+    bank_name: string;
+    account_number: string;
+    account_holder: string;
+  };
+}
 export type OrderStatus =
   | 'pending_approval'
   | 'pending_payment'
@@ -328,6 +349,13 @@ export interface Order {
   /** Alasan kegagalan refund terakhir (hanya tampil saat refund_status = failed). */
   refund_failure_reason?: string | null;
   payment_method: PaymentMethod;
+  /** Status bukti transfer (hanya relevan untuk payment_method manual_transfer). */
+  manual_proof_status?: ManualProofStatus;
+  /** URL gambar bukti transfer yang diunggah pembeli. */
+  manual_proof_url?: string | null;
+  manual_proof_uploaded_at?: string | null;
+  /** Alasan penolakan bukti terakhir dari admin (saat manual_proof_status = rejected). */
+  manual_proof_rejection_reason?: string | null;
   status: OrderStatus;
   tracking_number: string | null;
   notes: string | null;
@@ -359,6 +387,17 @@ export interface StoreSettings {
   default_shipping_flat_rate: number;
   /** Ambang peringatan stok menipis per varian; 0 = nonaktif. */
   low_stock_threshold: number;
+  /** Toggle metode pembayaran yang tampil di checkout. */
+  payment_qris_enabled: boolean;
+  payment_va_enabled: boolean;
+  payment_manual_transfer_enabled: boolean;
+  payment_cod_enabled: boolean;
+  /** Rekening toko tujuan Transfer Manual (tampil ke pembeli). */
+  manual_bank_name: string;
+  manual_bank_account_number: string;
+  manual_bank_account_holder: string;
+  /** Batas waktu bayar khusus Transfer Manual (menit). */
+  manual_transfer_timeout_minutes: number;
 }
 
 export interface OwnerAnalytics {

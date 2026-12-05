@@ -2,15 +2,16 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, ShieldCheck, TicketPercent, Truck, Wallet, X } from 'lucide-react';
+import { Banknote, Building2, Check, CreditCard, Landmark, MapPin, Plus, QrCode, ShieldCheck, TicketPercent, Truck, Wallet, X } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
+import { enabledPaymentMethods, type CheckoutPaymentMethod } from '@/lib/manualPayment';
 import { computeStoreCreditPreview, normalizeWalletResponse } from '@/lib/refund';
 import { captchaErrorMessage, turnstileSiteKey } from '@/lib/turnstile';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/TurnstileWidget';
 import { PhoneVerification } from '@/components/PhoneVerification';
 import { useAuth } from '@/context/AuthContext';
-import type { CouponPreview, Order, PaymentMethod, ShippingOption, UserAddress } from '@/types/api';
+import type { CouponPreview, Order, PaymentMethod, PaymentMethodsResponse, ShippingOption, UserAddress } from '@/types/api';
 
 const VA_BANKS = [
   { code: 'bca', label: 'BCA Virtual Account' },
@@ -33,6 +34,11 @@ export default function CheckoutPage() {
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('qris');
   const [bankCode, setBankCode] = useState<string>('bca');
+  // Metode bayar aktif dari GET /payment-methods (publik). Bila gagal
+  // dimuat, checkout jatuh ke metode lama (QRIS/VA/COD) agar tidak lumpuh.
+  const [paymentMethodsInfo, setPaymentMethodsInfo] = useState<PaymentMethodsResponse | null>(null);
+  const [methodsLoading, setMethodsLoading] = useState(true);
+  const [methodsLoadFailed, setMethodsLoadFailed] = useState(false);
   const [notes, setNotes] = useState('');
   // Kupon: nominal diskon selalu dari respons server (/coupons/preview),
   // tidak pernah dihitung di frontend. Kode terpakai dikirim ulang saat
@@ -125,6 +131,34 @@ export default function CheckoutPage() {
       cancelled = true;
     };
   }, [user]);
+
+  // Metode pembayaran aktif dimuat sekali saat halaman dibuka.
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<PaymentMethodsResponse>('/payment-methods')
+      .then((res) => {
+        if (cancelled) return;
+        setPaymentMethodsInfo(res.data);
+      })
+      .catch(() => {
+        if (!cancelled) setMethodsLoadFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setMethodsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Metode terpilih yang ternyata nonaktif dipindah ke metode aktif pertama.
+  useEffect(() => {
+    if (methodsLoading || methodsLoadFailed) return;
+    const enabled = enabledPaymentMethods(paymentMethodsInfo?.methods);
+    if (enabled.length > 0 && !enabled.includes(paymentMethod as CheckoutPaymentMethod)) {
+      setPaymentMethod(enabled[0]);
+    }
+  }, [methodsLoading, methodsLoadFailed, paymentMethodsInfo, paymentMethod]);
 
   useEffect(() => {
     if (!selectedAddressId || !cart || cart.items.length === 0) return;
@@ -221,6 +255,14 @@ export default function CheckoutPage() {
     if (submitting) return;
     if (!selectedAddressId || !selectedCourier) {
       setError('Pilih alamat dan layanan pengiriman terlebih dahulu.');
+      return;
+    }
+    if (methodsLoading) {
+      setError('Metode pembayaran sedang dimuat. Tunggu sebentar lalu coba lagi.');
+      return;
+    }
+    if (!methodsLoadFailed && enabledPaymentMethods(paymentMethodsInfo?.methods).length === 0) {
+      setError('Belum ada metode pembayaran yang aktif. Hubungi admin toko untuk bantuan.');
       return;
     }
     if (siteKey && !turnstileToken) {
@@ -340,6 +382,13 @@ export default function CheckoutPage() {
     : selectedCourier && !selectedCourier.supports_cod
     ? 'Layanan kurir yang dipilih tidak mendukung COD.'
     : null;
+  // Metode yang dirender: dari server bila berhasil dimuat, metode lama
+  // (QRIS/VA/COD) sebagai fallback bila endpoint gagal dijangkau.
+  const FALLBACK_METHODS: CheckoutPaymentMethod[] = ['qris', 'va', 'cod'];
+  const activeMethods = methodsLoadFailed
+    ? FALLBACK_METHODS
+    : enabledPaymentMethods(paymentMethodsInfo?.methods);
+  const noActiveMethods = !methodsLoading && !methodsLoadFailed && activeMethods.length === 0;
 
   return (
     <div className="space-y-6">
@@ -354,8 +403,8 @@ export default function CheckoutPage() {
       {isApprovalCheckout && (
         <div className="rounded border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
           <strong>Rilis Persetujuan Admin:</strong> setelah checkout, pesanan Anda masuk antrean persetujuan.
-          Anda belum perlu membayar sekarang — instruksi pembayaran (QRIS/VA) dan batas waktu bayar baru muncul
-          setelah admin menyetujui pesanan Anda.
+          Anda belum perlu membayar sekarang — instruksi pembayaran sesuai metode yang Anda pilih dan batas
+          waktu bayar baru muncul setelah admin menyetujui pesanan Anda.
         </div>
       )}
 
@@ -551,46 +600,77 @@ export default function CheckoutPage() {
             <h2 className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
               <CreditCard className="h-4 w-4" /> 3. Metode Pembayaran
             </h2>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('qris')}
-                className={`rounded border p-4 text-left transition-colors ${
-                  paymentMethod === 'qris' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
-                }`}
-              >
-                <QrCode className="h-5 w-5 text-neutral-950" />
-                <div className="mt-2 text-sm font-semibold text-neutral-950">QRIS Instant</div>
-                <div className="mt-1 text-xs text-neutral-500">Scan e-wallet / m-banking</div>
-              </button>
+            {methodsLoading ? (
+              <p className="text-xs text-neutral-500">Memuat metode pembayaran...</p>
+            ) : noActiveMethods ? (
+              <div className="rounded border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Belum ada metode pembayaran yang aktif. Checkout belum bisa dilanjutkan — hubungi admin toko
+                untuk bantuan.
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {activeMethods.includes('qris') && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('qris')}
+                    className={`rounded border p-4 text-left transition-colors ${
+                      paymentMethod === 'qris' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
+                    }`}
+                  >
+                    <QrCode className="h-5 w-5 text-neutral-950" />
+                    <div className="mt-2 text-sm font-semibold text-neutral-950">QRIS Instant</div>
+                    <div className="mt-1 text-xs text-neutral-500">Scan e-wallet / m-banking</div>
+                  </button>
+                )}
 
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('va')}
-                className={`rounded border p-4 text-left transition-colors ${
-                  paymentMethod === 'va' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
-                }`}
-              >
-                <Landmark className="h-5 w-5 text-neutral-950" />
-                <div className="mt-2 text-sm font-semibold text-neutral-950">Virtual Account</div>
-                <div className="mt-1 text-xs text-neutral-500">BCA, BNI, BRI, Mandiri, Permata</div>
-              </button>
+                {activeMethods.includes('va') && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('va')}
+                    className={`rounded border p-4 text-left transition-colors ${
+                      paymentMethod === 'va' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
+                    }`}
+                  >
+                    <Building2 className="h-5 w-5 text-neutral-950" />
+                    <div className="mt-2 text-sm font-semibold text-neutral-950">Virtual Account</div>
+                    <div className="mt-1 text-xs text-neutral-500">BCA, BNI, BRI, Mandiri, Permata</div>
+                  </button>
+                )}
 
-              <button
-                type="button"
-                disabled={Boolean(codDisabledReason)}
-                onClick={() => setPaymentMethod('cod')}
-                className={`rounded border p-4 text-left transition-colors disabled:opacity-40 ${
-                  paymentMethod === 'cod' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
-                }`}
-              >
-                <Banknote className="h-5 w-5 text-neutral-950" />
-                <div className="mt-2 text-sm font-semibold text-neutral-950">Bayar di Tempat (COD)</div>
-                <div className="mt-1 text-xs text-neutral-500">
-                  {codDisabledReason ? codDisabledReason : 'Bayar tunai ke kurir'}
-                </div>
-              </button>
-            </div>
+                {activeMethods.includes('manual_transfer') && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('manual_transfer')}
+                    className={`rounded border p-4 text-left transition-colors ${
+                      paymentMethod === 'manual_transfer' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
+                    }`}
+                  >
+                    <Landmark className="h-5 w-5 text-neutral-950" />
+                    <div className="mt-2 text-sm font-semibold text-neutral-950">Transfer Manual</div>
+                    <div className="mt-1 text-xs text-neutral-500">
+                      Transfer ke rekening toko, lalu upload bukti pembayaran
+                    </div>
+                  </button>
+                )}
+
+                {activeMethods.includes('cod') && (
+                  <button
+                    type="button"
+                    disabled={Boolean(codDisabledReason)}
+                    onClick={() => setPaymentMethod('cod')}
+                    className={`rounded border p-4 text-left transition-colors disabled:opacity-40 ${
+                      paymentMethod === 'cod' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
+                    }`}
+                  >
+                    <Banknote className="h-5 w-5 text-neutral-950" />
+                    <div className="mt-2 text-sm font-semibold text-neutral-950">Bayar di Tempat (COD)</div>
+                    <div className="mt-1 text-xs text-neutral-500">
+                      {codDisabledReason ? codDisabledReason : 'Bayar tunai ke kurir'}
+                    </div>
+                  </button>
+                )}
+              </div>
+            )}
 
             {paymentMethod === 'va' && (
               <div className="space-y-2 rounded border border-neutral-200 bg-stone-50 p-4">
@@ -789,7 +869,7 @@ export default function CheckoutPage() {
 
           <button
             type="button"
-            disabled={submitting || shippingLoading || !selectedAddressId || !selectedCourier}
+            disabled={submitting || shippingLoading || methodsLoading || noActiveMethods || !selectedAddressId || !selectedCourier}
             onClick={handleCheckout}
             className="w-full rounded bg-neutral-950 py-3.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40"
           >
@@ -797,6 +877,10 @@ export default function CheckoutPage() {
               ? 'Memproses Pesanan...'
               : shippingLoading
               ? 'Menghitung Ongkir...'
+              : methodsLoading
+              ? 'Memuat Metode Pembayaran...'
+              : noActiveMethods
+              ? 'Belum Ada Metode Pembayaran Aktif'
               : isApprovalCheckout
               ? 'Masuk Antrean Persetujuan'
               : 'Buat Pesanan'}

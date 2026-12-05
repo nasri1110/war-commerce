@@ -47,6 +47,18 @@ describe('refundMethodLabel & describeRefundMethod', () => {
     expect(describeRefundMethod({ payment_method: 'cod', refund_method: null })).toContain('Pilihan Pembeli');
     expect(describeRefundMethod({ payment_method: 'cod', refund_method: 'store_credit' })).toBe('Saldo Toko');
   });
+
+  it('Transfer Manual mengikuti pilihan pembeli seperti COD', () => {
+    expect(describeRefundMethod({ payment_method: 'manual_transfer', refund_method: null })).toBe(
+      'Menunggu Pilihan Pembeli (Transfer / Saldo Toko)',
+    );
+    expect(describeRefundMethod({ payment_method: 'manual_transfer', refund_method: 'manual_transfer' })).toBe(
+      'Transfer Manual ke Rekening',
+    );
+    expect(describeRefundMethod({ payment_method: 'manual_transfer', refund_method: 'store_credit' })).toBe(
+      'Saldo Toko',
+    );
+  });
 });
 
 describe('maskAccountNumber & formatRefundAccount', () => {
@@ -103,6 +115,20 @@ describe('needsRefundChoice & needsRefundAccount', () => {
     expect(needsRefundChoice(order)).toBe(true);
     expect(needsRefundChoice({ ...order, refund_status: 'none' })).toBe(true);
     expect(needsRefundAccount({ ...order, refund_account: null })).toBe(false);
+  });
+
+  it('Transfer Manual tanpa metode menunggu pilihan pembeli seperti COD', () => {
+    const order = { payment_method: 'manual_transfer', refund_status: 'pending', refund_method: null } as const;
+    expect(needsRefundChoice(order)).toBe(true);
+    expect(needsRefundChoice({ ...order, refund_status: 'none' })).toBe(true);
+    expect(needsRefundAccount({ ...order, refund_account: null })).toBe(false);
+    // Setelah memilih transfer manual, barulah menunggu rekening tujuan.
+    expect(needsRefundChoice({ ...order, refund_method: 'manual_transfer' })).toBe(false);
+    expect(
+      needsRefundAccount({ ...order, refund_method: 'manual_transfer', refund_account: null }),
+    ).toBe(true);
+    expect(needsRefundChoice({ ...order, refund_method: 'store_credit' })).toBe(false);
+    expect(needsRefundChoice({ ...order, refund_status: 'completed' })).toBe(false);
   });
 
   it('COD memilih transfer manual lalu menunggu rekening tujuan', () => {
@@ -173,6 +199,14 @@ describe('getRefundAccount & buyerRefundAction', () => {
     expect(buyerRefundAction({ ...va, payment_method: 'qris' })).toBeNull();
     expect(
       buyerRefundAction({ status: 'processing', payment_method: 'cod', refund_status: 'none', refund_method: null }),
+    ).toBe('choice');
+    expect(
+      buyerRefundAction({
+        status: 'paid',
+        payment_method: 'manual_transfer',
+        refund_status: 'none',
+        refund_method: null,
+      }),
     ).toBe('choice');
   });
 });
