@@ -2,8 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { ShieldCheck, Trash2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
+import { PhoneVerification } from '@/components/PhoneVerification';
 import { useAuth } from '@/context/AuthContext';
 import type { UserAddress } from '@/types/api';
 
@@ -152,6 +153,26 @@ export default function ProfilePage() {
           </button>
         </form>
       </div>
+
+      <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
+          <ShieldCheck className="h-4 w-4" /> Verifikasi Nomor HP
+        </h2>
+        {user.phone_verified ? (
+          <p className="text-sm text-neutral-600">
+            Nomor HP <strong className="text-neutral-900">{user.phone}</strong> sudah terverifikasi.
+            Bila Anda mengganti nomor HP di atas dan menyimpannya, nomor baru perlu diverifikasi ulang.
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-neutral-600">
+              Nomor HP Anda belum terverifikasi. Verifikasi diperlukan untuk mengikuti rilis terbatas tertentu.
+              Kode dikirim ke nomor yang tersimpan — bila baru mengganti nomor, simpan profil terlebih dahulu.
+            </p>
+            <PhoneVerification phone={user.phone} />
+          </>
+        )}
+      </section>
 
       <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
         <h2 className="text-sm font-semibold text-neutral-900">Daftar Alamat Tersimpan</h2>

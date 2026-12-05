@@ -14,6 +14,7 @@ class OtpCode extends Model
     protected $fillable = [
         'user_id',
         'email',
+        'phone',
         'type',
         'code_hash',
         'attempts',

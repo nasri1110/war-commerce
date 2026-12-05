@@ -13,6 +13,7 @@ class StoreSettingService
         'payment_timeout_minutes' => ['value' => '15', 'type' => 'integer', 'description' => 'Batas waktu bayar QRIS/VA dalam menit'],
         'cod_enabled_global' => ['value' => 'true', 'type' => 'boolean', 'description' => 'Aktifkan metode COD secara global'],
         'cod_allowed_during_war' => ['value' => 'false', 'type' => 'boolean', 'description' => 'Izinkan COD untuk pembelian item event war'],
+        'require_phone_verification_for_war' => ['value' => 'false', 'type' => 'boolean', 'description' => 'Wajibkan verifikasi nomor HP (OTP) sebelum checkout item war'],
         'cod_max_amount' => ['value' => '500000', 'type' => 'integer', 'description' => 'Maksimal total belanja (Rupiah) untuk COD'],
         'service_fee_qris_percent' => ['value' => '0.7', 'type' => 'float', 'description' => 'Biaya layanan QRIS (%)'],
         'service_fee_va_flat' => ['value' => '4500', 'type' => 'integer', 'description' => 'Biaya layanan Virtual Account (Rupiah flat)'],

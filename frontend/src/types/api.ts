@@ -21,6 +21,8 @@ export interface User {
   role: UserRole;
   role_label?: string;
   email_verified?: boolean;
+  phone_verified?: boolean;
+  phone_verified_at?: string | null;
   is_cod_blocked: boolean;
   cod_blocked_reason?: string | null;
   is_active: boolean;
@@ -226,6 +228,7 @@ export interface StoreSettings {
   payment_timeout_minutes: number;
   cod_enabled_global: boolean;
   cod_allowed_during_war: boolean;
+  require_phone_verification_for_war: boolean;
   cod_max_amount: number;
   service_fee_qris_percent: number;
   service_fee_va_flat: number;

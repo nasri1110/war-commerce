@@ -116,6 +116,22 @@ class CheckoutService
                 throw new ApiException('Sesi War belum dimulai atau sudah berakhir.', 'WAR_NOT_ACTIVE', 422);
             }
 
+            // Gerbang verifikasi nomor HP untuk item war (default nonaktif di
+            // StoreSettings): bila aktif, checkout yang berisi item war —
+            // mode direct maupun persetujuan admin — ditolak sebelum stok
+            // apa pun di-reserve bila nomor HP user belum terverifikasi.
+            // Checkout katalog reguler (tanpa item war) tidak terpengaruh.
+            if ($warEvent !== null && (bool) $this->settings->get('require_phone_verification_for_war', false)) {
+                $freshUser = User::query()->findOrFail($user->id);
+                if ($freshUser->phone_verified_at === null) {
+                    throw new ApiException(
+                        'Nomor HP Anda belum terverifikasi. Verifikasi nomor HP dengan kode OTP untuk melanjutkan checkout rilis ini.',
+                        'PHONE_NOT_VERIFIED',
+                        422,
+                    );
+                }
+            }
+
             // Mode persetujuan admin: checkout tidak me-reserve stok dan tidak
             // charge pembayaran — order masuk antrean pending_approval dan
             // stok/charge baru terjadi saat admin approve (WarApprovalService).

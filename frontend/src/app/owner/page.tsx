@@ -481,6 +481,12 @@ export default function OwnerDashboardPage() {
                 label="Izinkan COD saat Rilis Terbatas"
                 description="Berlaku bila event rilis juga mengizinkan COD."
               />
+              <Switch
+                checked={settings.require_phone_verification_for_war}
+                onChange={(checked) => setSettings({ ...settings, require_phone_verification_for_war: checked })}
+                label="Wajibkan Verifikasi Nomor HP untuk Rilis Terbatas"
+                description="Pembeli harus memverifikasi nomor HP via OTP sebelum checkout item rilis. Nonaktif secara default; checkout katalog reguler tidak terpengaruh."
+              />
             </div>
 
             <div className="flex justify-end border-t border-neutral-100 pt-5">

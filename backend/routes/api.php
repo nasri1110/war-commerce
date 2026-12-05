@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\CatalogController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
+use App\Http\Controllers\Api\V1\PhoneVerificationController;
 use App\Http\Controllers\Api\V1\Owner\AdminAccountController;
 use App\Http\Controllers\Api\V1\Owner\AnalyticsController;
 use App\Http\Controllers\Api\V1\Owner\AuditLogController;
@@ -59,6 +60,12 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
     Route::get('/me', [AuthController::class, 'me']);
     Route::put('/me', [AuthController::class, 'updateProfile']);
     Route::put('/me/password', [AuthController::class, 'updatePassword']);
+
+    // Verifikasi nomor HP via OTP (dikirim ke nomor terdaftar)
+    Route::middleware('throttle:phone-otp')->group(function (): void {
+        Route::post('/phone/send-otp', [PhoneVerificationController::class, 'sendOtp']);
+        Route::post('/phone/verify-otp', [PhoneVerificationController::class, 'verifyOtp']);
+    });
 
     Route::get('/addresses', [AddressController::class, 'index']);
     Route::post('/addresses', [AddressController::class, 'store']);

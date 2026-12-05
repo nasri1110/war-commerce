@@ -66,9 +66,11 @@ class AuthController extends Controller
         $this->otpService->verify($email, OtpType::Register, $validated['code']);
 
         $user = User::query()->where('email', $email)->firstOrFail();
+        // OTP register hanya membuktikan kepemilikan email. phone_verified_at
+        // TIDAK ikut diisi di sini — verifikasi nomor HP punya jalur OTP
+        // sendiri (PhoneVerificationController) yang mengirim kode ke nomor HP.
         $user->update([
             'email_verified_at' => $user->email_verified_at ?? now(),
-            'phone_verified_at' => $user->phone_verified_at ?? now(),
         ]);
 
         $token = $user->createToken('web-app')->plainTextToken;
@@ -211,10 +213,15 @@ class AuthController extends Controller
             ],
         ]);
 
+        $newPhone = $this->normalizePhone($validated['phone']);
+
         $user->update([
             'name' => trim($validated['name']),
-            'phone' => $this->normalizePhone($validated['phone']),
-            'phone_verified_at' => $user->phone_verified_at ?? now(),
+            'phone' => $newPhone,
+            // Nomor diganti = bukti kepemilikan lama gugur; user harus
+            // memverifikasi nomor baru lewat OTP HP. Nomor sama = status
+            // verifikasi dipertahankan (dan tidak pernah diisi otomatis).
+            'phone_verified_at' => $newPhone === $user->phone ? $user->phone_verified_at : null,
         ]);
 
         return $this->success(['user' => $this->serializeUser($user->fresh())], 'Profil diperbarui.');
@@ -266,6 +273,8 @@ class AuthController extends Controller
             'role' => $user->role->value,
             'role_label' => $user->role->label(),
             'email_verified' => $user->email_verified_at !== null,
+            'phone_verified' => $user->phone_verified_at !== null,
+            'phone_verified_at' => $user->phone_verified_at?->toISOString(),
             'is_cod_blocked' => $user->is_cod_blocked,
             'cod_blocked_reason' => $user->cod_blocked_reason,
             'is_active' => $user->is_active,

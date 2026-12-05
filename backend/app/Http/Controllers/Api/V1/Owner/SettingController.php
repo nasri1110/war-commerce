@@ -29,6 +29,7 @@ class SettingController extends Controller
             'payment_timeout_minutes' => ['sometimes', 'integer', 'min:3', 'max:120'],
             'cod_enabled_global' => ['sometimes', 'boolean'],
             'cod_allowed_during_war' => ['sometimes', 'boolean'],
+            'require_phone_verification_for_war' => ['sometimes', 'boolean'],
             'cod_max_amount' => ['sometimes', 'integer', 'min:50000', 'max:10000000'],
             'service_fee_qris_percent' => ['sometimes', 'numeric', 'min:0', 'max:5'],
             'service_fee_va_flat' => ['sometimes', 'integer', 'min:0', 'max:25000'],
