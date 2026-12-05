@@ -2,8 +2,10 @@
 
 use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Api\V1\Admin\CouponController as AdminCouponController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Api\V1\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\V1\Admin\WarApprovalController as AdminWarApprovalController;
 use App\Http\Controllers\Api\V1\Admin\WarEventController as AdminWarEventController;
@@ -11,15 +13,18 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CatalogController;
 use App\Http\Controllers\Api\V1\CheckoutController;
+use App\Http\Controllers\Api\V1\CouponController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PhoneVerificationController;
+use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\V1\Owner\AdminAccountController;
 use App\Http\Controllers\Api\V1\Owner\AnalyticsController;
 use App\Http\Controllers\Api\V1\Owner\AuditLogController;
 use App\Http\Controllers\Api\V1\Owner\SettingController;
 use App\Http\Controllers\Api\V1\ShippingController;
 use App\Http\Controllers\Api\V1\WebhookController;
+use App\Http\Controllers\Api\V1\WishlistController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json([
@@ -31,6 +36,7 @@ Route::get('/health', fn () => response()->json([
 // Public Storefront & War Catalog
 Route::get('/products', [CatalogController::class, 'products']);
 Route::get('/products/{slug}', [CatalogController::class, 'productDetail']);
+Route::get('/products/{slug}/reviews', [ReviewController::class, 'productReviews']);
 Route::get('/war-events', [CatalogController::class, 'warEvents']);
 Route::get('/war-events/{slug}', [CatalogController::class, 'warEventDetail']);
 
@@ -80,6 +86,7 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
     Route::delete('/cart', [CartController::class, 'clear']);
 
     Route::post('/shipping/rates', [ShippingController::class, 'rates']);
+    Route::post('/coupons/preview', [CouponController::class, 'preview'])->middleware('throttle:20,1');
     Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:checkout');
 
     Route::get('/orders', [OrderController::class, 'index']);
@@ -92,12 +99,29 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead']);
 
+    // Ulasan produk (hanya untuk item pesanan milik sendiri yang sudah dikirim)
+    Route::get('/reviews/mine', [ReviewController::class, 'mine']);
+    Route::post('/reviews/upload-image', [ReviewController::class, 'uploadImage']);
+    Route::post('/reviews', [ReviewController::class, 'store']);
+    Route::put('/reviews/{id}', [ReviewController::class, 'update']);
+    Route::delete('/reviews/{id}', [ReviewController::class, 'destroy']);
+
+    // Wishlist (hanya milik user login, tambah/hapus idempoten)
+    Route::get('/wishlist', [WishlistController::class, 'index']);
+    Route::get('/wishlist/ids', [WishlistController::class, 'ids']);
+    Route::post('/wishlist/items', [WishlistController::class, 'store']);
+    Route::delete('/wishlist/items/{productId}', [WishlistController::class, 'destroy'])->whereNumber('productId');
+
     // Admin & Owner Operations
     Route::prefix('admin')->middleware('role:admin,owner')->group(function (): void {
         Route::get('/categories', [AdminCategoryController::class, 'index']);
         Route::post('/categories', [AdminCategoryController::class, 'store']);
         Route::put('/categories/{id}', [AdminCategoryController::class, 'update']);
         Route::delete('/categories/{id}', [AdminCategoryController::class, 'destroy']);
+        Route::get('/coupons', [AdminCouponController::class, 'index']);
+        Route::post('/coupons', [AdminCouponController::class, 'store']);
+        Route::put('/coupons/{id}', [AdminCouponController::class, 'update']);
+        Route::delete('/coupons/{id}', [AdminCouponController::class, 'destroy']);
         Route::get('/products', [AdminProductController::class, 'index']);
         Route::post('/products', [AdminProductController::class, 'store']);
         Route::post('/products/upload-image', [AdminProductController::class, 'uploadImage']);
@@ -120,6 +144,10 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
 
         Route::get('/users', [AdminUserController::class, 'index']);
         Route::patch('/users/{id}/cod-block', [AdminUserController::class, 'toggleCodBlock']);
+
+        Route::get('/reviews', [AdminReviewController::class, 'index']);
+        Route::patch('/reviews/{id}/moderate', [AdminReviewController::class, 'moderate']);
+        Route::delete('/reviews/{id}', [AdminReviewController::class, 'destroy']);
     });
 
     // Owner Exclusive Endpoints

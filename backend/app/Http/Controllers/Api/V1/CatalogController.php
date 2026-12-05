@@ -6,6 +6,7 @@ use App\Enums\WarEventStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\WarEvent;
+use App\Services\ReviewService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +15,8 @@ use Illuminate\Support\Facades\Cache;
 class CatalogController extends Controller
 {
     use ApiResponse;
+
+    public function __construct(private readonly ReviewService $reviews) {}
 
     public function products(Request $request): JsonResponse
     {
@@ -58,6 +61,11 @@ class CatalogController extends Controller
             ->where('is_active', true)
             ->firstOrFail()
             ->toArray());
+
+        // Ringkasan ulasan dihitung segar di luar cache produk agar
+        // ulasan baru / moderasi langsung tercermin; field lama tidak
+        // berubah, review_summary hanya tambahan.
+        $product['review_summary'] = $this->reviews->summaryForProduct((int) $product['id']);
 
         return $this->success($product);
     }

@@ -7,6 +7,9 @@ import { ShoppingBag } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
+import { WishlistButton } from '@/components/WishlistButton';
+import { ReviewList } from '@/components/ReviewList';
+import { StarRating } from '@/components/StarRating';
 import type { Product } from '@/types/api';
 
 export default function ProductDetailPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -79,6 +82,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
   };
 
   return (
+    <div className="space-y-6">
     <div className="grid gap-10 rounded-md border border-neutral-200 bg-white p-6 md:grid-cols-2 md:p-8">
       <div>
         <div className="relative aspect-square overflow-hidden rounded bg-neutral-100">
@@ -113,6 +117,15 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
             </span>
           )}
           <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-neutral-950">{product.name}</h1>
+          {product.review_summary && product.review_summary.count > 0 && (
+            <div className="mt-2 flex items-center gap-2 text-sm text-neutral-600">
+              <StarRating value={product.review_summary.average ?? 0} size="sm" />
+              <span className="font-semibold tabular-nums text-neutral-950">
+                {(product.review_summary.average ?? 0).toFixed(1).replace('.', ',')}
+              </span>
+              <span>({product.review_summary.count} ulasan)</span>
+            </div>
+          )}
           <p className="mt-3 text-sm leading-relaxed text-neutral-600">{product.description}</p>
 
           {activeVariant && (
@@ -160,16 +173,21 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
           {message && (
             <div className="rounded border border-neutral-300 bg-stone-50 px-3 py-2 text-xs text-neutral-800">{message}</div>
           )}
-          <button
-            type="button"
-            disabled={!activeVariant || activeVariant.stock_regular <= 0 || adding}
-            onClick={handleAddToCart}
-            className="inline-flex w-full items-center justify-center gap-2 rounded bg-neutral-950 py-3.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40"
-          >
-            <ShoppingBag className="h-4 w-4" /> {adding ? 'Menambahkan...' : 'Tambahkan ke Tas Belanja'}
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!activeVariant || activeVariant.stock_regular <= 0 || adding}
+              onClick={handleAddToCart}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded bg-neutral-950 py-3.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40"
+            >
+              <ShoppingBag className="h-4 w-4" /> {adding ? 'Menambahkan...' : 'Tambahkan ke Tas Belanja'}
+            </button>
+            <WishlistButton productId={product.id} productName={product.name} showLabel onError={setMessage} />
+          </div>
         </div>
       </div>
+    </div>
+    <ReviewList slug={slug} summary={product.review_summary} />
     </div>
   );
 }
