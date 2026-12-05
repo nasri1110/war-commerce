@@ -46,4 +46,19 @@ describe('CountdownTimer', () => {
     render(<CountdownTimer targetIso="2026-12-05T09:00:00.000Z" />);
     expect(screen.getAllByText('00')).toHaveLength(3);
   });
+
+  it('onExpire hanya dipanggil sekali meski waktu terus berjalan setelah habis', () => {
+    const onExpire = vi.fn();
+    render(<CountdownTimer targetIso="2026-12-05T10:00:02.000Z" onExpire={onExpire} />);
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('target tidak valid menampilkan 00:00:00, bukan NaN', () => {
+    render(<CountdownTimer targetIso="bukan-tanggal" />);
+    expect(screen.getAllByText('00')).toHaveLength(3);
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+  });
 });

@@ -63,8 +63,9 @@ export default function LoginPage() {
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-neutral-700">Email</label>
+          <label htmlFor="login-email" className="mb-1.5 block text-xs font-medium text-neutral-700">Email</label>
           <input
+            id="login-email"
             type="email"
             required
             value={email}
@@ -74,8 +75,9 @@ export default function LoginPage() {
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-neutral-700">Password</label>
+          <label htmlFor="login-password" className="mb-1.5 block text-xs font-medium text-neutral-700">Password</label>
           <input
+            id="login-password"
             type="password"
             required
             value={password}

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Plus, Zap } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
@@ -19,9 +19,14 @@ export default function HomePage() {
   const [serverTime, setServerTime] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [busyItemId, setBusyItemId] = useState<number | null>(null);
+  const [busyVariantId, setBusyVariantId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const loadingCatalogRef = useRef(false);
 
   const loadCatalog = useCallback(async () => {
+    // Polling tidak boleh menumpuk request: respons lama bisa menimpa stok terbaru.
+    if (loadingCatalogRef.current) return;
+    loadingCatalogRef.current = true;
     try {
       const [warRes, prodRes] = await Promise.all([
         apiFetch<WarEvent[]>('/war-events'),
@@ -31,8 +36,9 @@ export default function HomePage() {
       setServerTime(warRes.meta.server_time);
       setProducts(prodRes.data.data || []);
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Gagal memuat katalog.' });
+      setFeedback({ type: 'err', text: err instanceof ApiError ? err.message : 'Gagal memuat katalog.' });
     } finally {
+      loadingCatalogRef.current = false;
       setLoading(false);
     }
   }, []);
@@ -98,7 +104,7 @@ export default function HomePage() {
       return;
     }
 
-    setBusyItemId(firstVariant.id);
+    setBusyVariantId(firstVariant.id);
     setFeedback(null);
     try {
       await apiFetch('/cart/items', {
@@ -111,7 +117,7 @@ export default function HomePage() {
       const msg = err instanceof ApiError ? err.message : 'Gagal menambahkan ke tas belanja.';
       setFeedback({ type: 'err', text: msg });
     } finally {
-      setBusyItemId(null);
+      setBusyVariantId(null);
     }
   };
 
@@ -294,12 +300,20 @@ export default function HomePage() {
           </div>
         </div>
 
+        {products.length === 0 && (
+          <div className="rounded-md border border-neutral-200 bg-white p-12 text-center text-sm text-neutral-500">
+            Belum ada produk di katalog reguler.
+          </div>
+        )}
+
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {products.map((product) => {
             const minPrice = product.variants.length
               ? Math.min(...product.variants.map((v) => v.price))
               : 0;
             const totalStock = product.variants.reduce((sum, v) => sum + v.stock_regular, 0);
+            const firstAvailable = product.variants.find((v) => v.is_active && v.stock_regular > 0);
+            const addingThis = firstAvailable ? busyVariantId === firstAvailable.id : false;
 
             return (
               <div
@@ -345,11 +359,11 @@ export default function HomePage() {
                     </Link>
                     <button
                       type="button"
-                      disabled={totalStock <= 0}
+                      disabled={totalStock <= 0 || addingThis}
                       onClick={() => handleAddRegular(product)}
                       className="inline-flex items-center justify-center gap-1.5 rounded bg-neutral-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                     >
-                      <Plus className="h-3.5 w-3.5" /> Tas
+                      <Plus className="h-3.5 w-3.5" /> {addingThis ? 'Menambah...' : 'Tas'}
                     </button>
                   </div>
                 </div>

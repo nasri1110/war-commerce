@@ -54,7 +54,7 @@ export default function RegisterPage() {
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <input
           required
-          placeholder="Nama Lengkap"
+          placeholder="Nama Lengkap" aria-label="Nama lengkap"
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
@@ -62,14 +62,14 @@ export default function RegisterPage() {
         <input
           type="email"
           required
-          placeholder="Email Aktif"
+          placeholder="Email Aktif" aria-label="Email aktif"
           value={form.email}
           onChange={(e) => setForm({ ...form, email: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
         />
         <input
           required
-          placeholder="No. WhatsApp / HP (misal 081234567890)"
+          placeholder="No. WhatsApp / HP (misal 081234567890)" aria-label="Nomor WhatsApp atau HP"
           value={form.phone}
           onChange={(e) => setForm({ ...form, phone: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
@@ -77,7 +77,7 @@ export default function RegisterPage() {
         <input
           type="password"
           required
-          placeholder="Password (min. 8 karakter, huruf besar, kecil & angka)"
+          placeholder="Password (min. 8 karakter, huruf besar, kecil & angka)" aria-label="Password"
           value={form.password}
           onChange={(e) => setForm({ ...form, password: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
@@ -85,7 +85,7 @@ export default function RegisterPage() {
         <input
           type="password"
           required
-          placeholder="Konfirmasi Password"
+          placeholder="Konfirmasi Password" aria-label="Konfirmasi password"
           value={form.password_confirmation}
           onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"

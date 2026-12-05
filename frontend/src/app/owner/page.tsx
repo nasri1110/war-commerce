@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
@@ -21,6 +21,20 @@ export default function OwnerDashboardPage() {
   const [newAdmin, setNewAdmin] = useState({ name: '', email: '', phone: '', password: '' });
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Penjaga double-submit untuk mutasi (buat admin, toggle aktif, simpan pengaturan).
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const withBusy = async (fn: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
 
   const loadOwnerData = useCallback(async () => {
     try {
@@ -49,40 +63,52 @@ export default function OwnerDashboardPage() {
     }
   }, [user, isLoading, router, loadOwnerData]);
 
-  const handleCreateAdmin = async (e: React.FormEvent) => {
+  const handleCreateAdmin = (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setFeedback(null);
-    try {
-      await apiFetch('/owner/admins', { method: 'POST', body: JSON.stringify(newAdmin) });
-      setNewAdmin({ name: '', email: '', phone: '', password: '' });
-      setFeedback('Akun Admin baru berhasil dibuat.');
-      await loadOwnerData();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal membuat akun Admin.');
-    }
+    return withBusy(async () => {
+      setError(null);
+      setFeedback(null);
+      try {
+        await apiFetch('/owner/admins', { method: 'POST', body: JSON.stringify(newAdmin) });
+        setNewAdmin({ name: '', email: '', phone: '', password: '' });
+        setFeedback('Akun Admin baru berhasil dibuat.');
+        await loadOwnerData();
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Gagal membuat akun Admin.');
+      }
+    });
   };
 
-  const handleToggleAdmin = async (id: number) => {
-    await apiFetch(`/owner/admins/${id}/toggle-active`, { method: 'PATCH' });
-    await loadOwnerData();
-  };
+  const handleToggleAdmin = (id: number) =>
+    withBusy(async () => {
+      setError(null);
+      setFeedback(null);
+      try {
+        await apiFetch(`/owner/admins/${id}/toggle-active`, { method: 'PATCH' });
+        setFeedback('Status aktif Admin diperbarui.');
+        await loadOwnerData();
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Gagal mengubah status Admin.');
+      }
+    });
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
+  const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
     if (!settings) return;
-    setError(null);
-    setFeedback(null);
-    try {
-      const res = await apiFetch<StoreSettings>('/owner/settings', {
-        method: 'PUT',
-        body: JSON.stringify(settings),
-      });
-      setSettings(res.data);
-      setFeedback('Pengaturan toko berhasil disimpan.');
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan pengaturan.');
-    }
+    return withBusy(async () => {
+      setError(null);
+      setFeedback(null);
+      try {
+        const res = await apiFetch<StoreSettings>('/owner/settings', {
+          method: 'PUT',
+          body: JSON.stringify(settings),
+        });
+        setSettings(res.data);
+        setFeedback('Pengaturan toko berhasil disimpan.');
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Gagal menyimpan pengaturan.');
+      }
+    });
   };
 
   if (isLoading || !user) return <div className="h-48 animate-pulse rounded-md bg-neutral-200/70" />;
@@ -217,8 +243,8 @@ export default function OwnerDashboardPage() {
               onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })}
               className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
             />
-            <button type="submit" className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white">
-              Tambah Admin
+            <button type="submit" disabled={busy} className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
+              {busy ? 'Menyimpan...' : 'Tambah Admin'}
             </button>
           </form>
 
@@ -234,6 +260,7 @@ export default function OwnerDashboardPage() {
                 <button
                   type="button"
                   onClick={() => handleToggleAdmin(adm.id)}
+                  disabled={busy}
                   className={`rounded border px-3 py-1.5 text-xs font-medium ${
                     adm.is_active ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
                   }`}
@@ -326,8 +353,8 @@ export default function OwnerDashboardPage() {
             </label>
           </div>
 
-          <button type="submit" className="rounded bg-neutral-950 px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800">
-            Simpan Pengaturan
+          <button type="submit" disabled={busy} className="rounded bg-neutral-950 px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50">
+            {busy ? 'Menyimpan...' : 'Simpan Pengaturan'}
           </button>
         </form>
       )}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface CountdownProps {
   targetIso: string;
@@ -9,27 +9,47 @@ interface CountdownProps {
   onExpire?: () => void;
 }
 
+function computeRemainingMs(targetIso: string, serverTimeIso?: string): number {
+  const targetMs = Date.parse(targetIso);
+  if (Number.isNaN(targetMs)) return 0;
+  const serverNow = serverTimeIso ? Date.parse(serverTimeIso) : Date.now();
+  const now = Number.isNaN(serverNow) ? Date.now() : serverNow;
+  return Math.max(0, targetMs - now);
+}
+
 export function CountdownTimer({ targetIso, serverTimeIso, label, onExpire }: CountdownProps) {
-  const [remainingMs, setRemainingMs] = useState<number>(() => {
-    const serverNow = serverTimeIso ? Date.parse(serverTimeIso) : Date.now();
-    return Math.max(0, Date.parse(targetIso) - serverNow);
-  });
+  const [remainingMs, setRemainingMs] = useState<number>(() => computeRemainingMs(targetIso, serverTimeIso));
+  // onExpire hanya boleh dipanggil sekali per target; tanpa penjaga ini callback
+  // (mis. refetch stok) terpanggil setiap detik selamanya setelah waktu habis.
+  const expiredForRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const offsetMs = serverTimeIso ? Date.parse(serverTimeIso) - Date.now() : 0;
     const targetMs = Date.parse(targetIso);
+    const parsedServer = serverTimeIso ? Date.parse(serverTimeIso) : NaN;
+    const offsetMs = Number.isNaN(parsedServer) ? 0 : parsedServer - Date.now();
 
     const tick = () => {
+      if (Number.isNaN(targetMs)) {
+        setRemainingMs(0);
+        return true;
+      }
       const syncedNow = Date.now() + offsetMs;
       const diff = Math.max(0, targetMs - syncedNow);
       setRemainingMs(diff);
-      if (diff === 0 && onExpire) {
-        onExpire();
+      if (diff === 0) {
+        if (onExpire && expiredForRef.current !== targetIso) {
+          expiredForRef.current = targetIso;
+          onExpire();
+        }
+        return true;
       }
+      return false;
     };
 
-    tick();
-    const timer = setInterval(tick, 1000);
+    if (tick()) return undefined;
+    const timer = setInterval(() => {
+      if (tick()) clearInterval(timer);
+    }, 1000);
     return () => clearInterval(timer);
   }, [targetIso, serverTimeIso, onExpire]);
 

@@ -1,47 +1,79 @@
 'use client';
 
-import { use, useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
 import { Copy, RefreshCw } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
+import { useAuth } from '@/context/AuthContext';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { StatusBadge } from '@/components/StatusBadge';
 import type { Order } from '@/types/api';
 
 export default function OrderDetailPage({ params }: { params: Promise<{ orderNumber: string }> }) {
   const { orderNumber } = use(params);
+  const { user, isLoading } = useAuth();
+  const router = useRouter();
   const [order, setOrder] = useState<Order | null>(null);
   const [serverTime, setServerTime] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadingRef = useRef(false);
 
   const loadOrder = useCallback(async () => {
+    // Cegah request tumpang-tindih dari polling: respons lama tidak boleh menimpa yang baru.
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     try {
       const res = await apiFetch<Order>(`/orders/${orderNumber}`);
       setOrder(res.data);
       setServerTime(res.meta.server_time);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memuat pesanan.');
+      setError(err instanceof ApiError ? err.message : 'Gagal memuat pesanan.');
+    } finally {
+      loadingRef.current = false;
     }
   }, [orderNumber]);
 
   useEffect(() => {
+    if (isLoading) return;
+    if (!user) {
+      router.push('/login');
+      return;
+    }
     loadOrder();
-  }, [loadOrder]);
+  }, [user, isLoading, router, loadOrder]);
 
   useEffect(() => {
     if (!order || order.status !== 'pending_payment') return;
-    const id = setInterval(loadOrder, 5000);
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadOrder();
+      }
+    }, 5000);
     return () => clearInterval(id);
   }, [order, loadOrder]);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const handleCopy = async (value: string) => {
-    await navigator.clipboard.writeText(value);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard bisa ditolak browser (izin/konteks tidak aman): beri tahu pengguna.
+      setError('Gagal menyalin nomor. Salin manual nomor yang tertera.');
+    }
   };
 
   const handleSimulatePay = async () => {

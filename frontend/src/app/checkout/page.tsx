@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, Truck } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
@@ -31,7 +31,12 @@ export default function CheckoutPage() {
   const [bankCode, setBankCode] = useState<string>('bca');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [savingAddress, setSavingAddress] = useState(false);
+  const [shippingLoading, setShippingLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Satu kunci idempotensi per sesi checkout: percobaan ulang setelah kegagalan
+  // jaringan memakai kunci yang sama sehingga server tidak membuat order dobel.
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const [newAddress, setNewAddress] = useState({
     label: 'Rumah',
@@ -45,13 +50,17 @@ export default function CheckoutPage() {
   });
 
   const loadAddresses = useCallback(async () => {
-    const res = await apiFetch<UserAddress[]>('/addresses');
-    setAddresses(res.data);
-    if (res.data.length > 0) {
-      const def = res.data.find((a) => a.is_default) || res.data[0];
-      setSelectedAddressId(def.id);
-    } else {
-      setShowNewAddress(true);
+    try {
+      const res = await apiFetch<UserAddress[]>('/addresses');
+      setAddresses(res.data);
+      if (res.data.length > 0) {
+        const def = res.data.find((a) => a.is_default) || res.data[0];
+        setSelectedAddressId(def.id);
+      } else {
+        setShowNewAddress(true);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal memuat alamat pengiriman.');
     }
   }, []);
 
@@ -68,21 +77,41 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!selectedAddressId || !cart || cart.items.length === 0) return;
 
+    // Alamat berubah: kurir dari alamat sebelumnya tidak berlaku lagi sampai tarif baru tiba.
+    let cancelled = false;
+    setShippingLoading(true);
+    setSelectedCourier(null);
+    setShippingOptions([]);
+
     apiFetch<{ options: ShippingOption[] }>('/shipping/rates', {
       method: 'POST',
       body: JSON.stringify({ address_id: selectedAddressId }),
     })
       .then((res) => {
+        // Respons untuk alamat lama yang tiba belakangan tidak boleh menimpa pilihan terbaru.
+        if (cancelled) return;
         setShippingOptions(res.data.options);
         if (res.data.options.length > 0) {
           setSelectedCourier(res.data.options[0]);
         }
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Gagal menghitung ongkir.'));
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof ApiError ? err.message : 'Gagal menghitung ongkir.');
+      })
+      .finally(() => {
+        if (!cancelled) setShippingLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedAddressId, cart]);
 
   const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingAddress) return;
+    setSavingAddress(true);
     setError(null);
     try {
       const res = await apiFetch<UserAddress>('/addresses', {
@@ -94,6 +123,8 @@ export default function CheckoutPage() {
       setShowNewAddress(false);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menyimpan alamat.');
+    } finally {
+      setSavingAddress(false);
     }
   };
 
@@ -105,9 +136,12 @@ export default function CheckoutPage() {
 
     setSubmitting(true);
     setError(null);
-    const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random()}`;
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random()}`;
+    }
+    const idempotencyKey = idempotencyKeyRef.current;
 
     try {
       const res = await apiFetch<Order>('/checkout', {
@@ -133,7 +167,28 @@ export default function CheckoutPage() {
     }
   };
 
-  if (isLoading || !cart) {
+  if (isLoading) {
+    return <div className="h-48 animate-pulse rounded-md bg-neutral-200/70" />;
+  }
+
+  // Sudah login tetapi tas gagal dimuat (mis. jaringan putus): jangan menggantung
+  // di skeleton selamanya — beri opsi memuat ulang.
+  if (user && !cart) {
+    return (
+      <div className="rounded-md border border-red-200 bg-red-50 p-8 text-center">
+        <p className="text-sm text-red-800">Tas belanja gagal dimuat. Periksa koneksi lalu coba lagi.</p>
+        <button
+          type="button"
+          onClick={() => refreshCart()}
+          className="mt-4 rounded bg-neutral-950 px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800"
+        >
+          Muat Ulang Tas
+        </button>
+      </div>
+    );
+  }
+
+  if (!cart) {
     return <div className="h-48 animate-pulse rounded-md bg-neutral-200/70" />;
   }
 
@@ -227,6 +282,7 @@ export default function CheckoutPage() {
                 <input
                   required
                   placeholder="Label (Rumah/Kantor)"
+                  aria-label="Label alamat"
                   value={newAddress.label}
                   onChange={(e) => setNewAddress({ ...newAddress, label: e.target.value })}
                   className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -234,6 +290,7 @@ export default function CheckoutPage() {
                 <input
                   required
                   placeholder="Nama Penerima"
+                  aria-label="Nama penerima"
                   value={newAddress.recipient_name}
                   onChange={(e) => setNewAddress({ ...newAddress, recipient_name: e.target.value })}
                   className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -241,6 +298,7 @@ export default function CheckoutPage() {
                 <input
                   required
                   placeholder="No. Telepon / WA"
+                  aria-label="Nomor telepon penerima"
                   value={newAddress.phone}
                   onChange={(e) => setNewAddress({ ...newAddress, phone: e.target.value })}
                   className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -248,6 +306,7 @@ export default function CheckoutPage() {
                 <input
                   required
                   placeholder="Provinsi"
+                  aria-label="Provinsi"
                   value={newAddress.province}
                   onChange={(e) => setNewAddress({ ...newAddress, province: e.target.value })}
                   className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -255,6 +314,7 @@ export default function CheckoutPage() {
                 <input
                   required
                   placeholder="Kota/Kabupaten"
+                  aria-label="Kota atau kabupaten"
                   value={newAddress.city}
                   onChange={(e) => setNewAddress({ ...newAddress, city: e.target.value })}
                   className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -262,6 +322,7 @@ export default function CheckoutPage() {
                 <input
                   required
                   placeholder="Kecamatan"
+                  aria-label="Kecamatan"
                   value={newAddress.district}
                   onChange={(e) => setNewAddress({ ...newAddress, district: e.target.value })}
                   className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -269,6 +330,7 @@ export default function CheckoutPage() {
                 <input
                   required
                   placeholder="Kode Pos"
+                  aria-label="Kode pos"
                   value={newAddress.postal_code}
                   onChange={(e) => setNewAddress({ ...newAddress, postal_code: e.target.value })}
                   className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -276,15 +338,17 @@ export default function CheckoutPage() {
                 <input
                   required
                   placeholder="Alamat Lengkap (Jalan, No, RT/RW)"
+                  aria-label="Alamat lengkap"
                   value={newAddress.full_address}
                   onChange={(e) => setNewAddress({ ...newAddress, full_address: e.target.value })}
                   className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 sm:col-span-2"
                 />
                 <button
                   type="submit"
-                  className="rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 sm:col-span-2"
+                  disabled={savingAddress}
+                  className="rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 sm:col-span-2"
                 >
-                  Simpan Alamat Baru
+                  {savingAddress ? 'Menyimpan...' : 'Simpan Alamat Baru'}
                 </button>
               </form>
             )}
@@ -295,6 +359,12 @@ export default function CheckoutPage() {
             <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.08em] text-neutral-900">
               <Truck className="h-4 w-4" /> 2. Kurir Pengiriman
             </h2>
+            {shippingLoading && (
+              <p className="text-xs text-neutral-500">Menghitung ongkos kirim untuk alamat terpilih...</p>
+            )}
+            {!shippingLoading && selectedAddressId && shippingOptions.length === 0 && (
+              <p className="text-xs text-neutral-500">Belum ada layanan kurir tersedia untuk alamat ini.</p>
+            )}
             <div className="grid gap-2.5 sm:grid-cols-2">
               {shippingOptions.map((opt) => {
                 const active =
@@ -399,6 +469,7 @@ export default function CheckoutPage() {
             <textarea
               rows={2}
               placeholder="Catatan pengiriman untuk penjual (opsional)"
+                  aria-label="Catatan pengiriman untuk penjual"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -441,11 +512,11 @@ export default function CheckoutPage() {
 
           <button
             type="button"
-            disabled={submitting || !selectedAddressId || !selectedCourier}
+            disabled={submitting || shippingLoading || !selectedAddressId || !selectedCourier}
             onClick={handleCheckout}
             className="w-full rounded bg-neutral-950 py-3.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-40"
           >
-            {submitting ? 'Memproses Pesanan...' : 'Buat Pesanan'}
+            {submitting ? 'Memproses Pesanan...' : shippingLoading ? 'Menghitung Ongkir...' : 'Buat Pesanan'}
           </button>
         </div>
       </div>

@@ -18,9 +18,15 @@ export default function ProfilePage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
   const loadAddresses = useCallback(async () => {
-    const res = await apiFetch<UserAddress[]>('/addresses');
-    setAddresses(res.data);
+    try {
+      const res = await apiFetch<UserAddress[]>('/addresses');
+      setAddresses(res.data);
+    } catch (e2) {
+      setErr(e2 instanceof ApiError ? e2.message : 'Gagal memuat daftar alamat.');
+    }
   }, []);
 
   useEffect(() => {
@@ -62,9 +68,22 @@ export default function ProfilePage() {
   };
 
   const handleDeleteAddress = async (id: number) => {
-    await apiFetch(`/addresses/${id}`, { method: 'DELETE' });
-    await loadAddresses();
+    if (deletingId !== null) return;
+    setDeletingId(id);
+    setErr(null);
+    try {
+      await apiFetch(`/addresses/${id}`, { method: 'DELETE' });
+      await loadAddresses();
+    } catch (e2) {
+      setErr(e2 instanceof ApiError ? e2.message : 'Gagal menghapus alamat.');
+    } finally {
+      setDeletingId(null);
+    }
   };
+
+  if (isLoading) {
+    return <div className="h-48 animate-pulse rounded-md bg-neutral-200/70" />;
+  }
 
   if (!user) return null;
 
@@ -85,13 +104,13 @@ export default function ProfilePage() {
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Nama"
+            placeholder="Nama" aria-label="Nama"
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
           />
           <input
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="No. Telepon"
+            placeholder="No. Telepon" aria-label="Nomor telepon"
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
           />
           <div className="text-xs text-neutral-500">
@@ -107,7 +126,7 @@ export default function ProfilePage() {
           <input
             type="password"
             required
-            placeholder="Password Saat Ini"
+            placeholder="Password Saat Ini" aria-label="Password saat ini"
             value={passwords.current_password}
             onChange={(e) => setPasswords({ ...passwords, current_password: e.target.value })}
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -115,7 +134,7 @@ export default function ProfilePage() {
           <input
             type="password"
             required
-            placeholder="Password Baru"
+            placeholder="Password Baru" aria-label="Password baru"
             value={passwords.password}
             onChange={(e) => setPasswords({ ...passwords, password: e.target.value })}
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -123,7 +142,7 @@ export default function ProfilePage() {
           <input
             type="password"
             required
-            placeholder="Konfirmasi Password Baru"
+            placeholder="Konfirmasi Password Baru" aria-label="Konfirmasi password baru"
             value={passwords.password_confirmation}
             onChange={(e) => setPasswords({ ...passwords, password_confirmation: e.target.value })}
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
@@ -154,8 +173,10 @@ export default function ProfilePage() {
                 </div>
                 <button
                   type="button"
+                  disabled={deletingId === addr.id}
                   onClick={() => handleDeleteAddress(addr.id)}
-                  className="h-fit p-1.5 text-neutral-400 hover:text-red-700"
+                  className="h-fit p-1.5 text-neutral-400 hover:text-red-700 disabled:opacity-40"
+                  aria-label={`Hapus alamat ${addr.label}`}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>

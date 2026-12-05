@@ -146,6 +146,7 @@ export default function CartPage() {
                     onClick={() => removeItem(item.id)}
                     className="rounded p-1.5 text-neutral-400 hover:text-red-700"
                     title="Hapus"
+                    aria-label={`Hapus ${item.product.name} dari tas`}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

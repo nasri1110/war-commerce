@@ -20,6 +20,11 @@ export interface ApiEnvelope<T> {
 
 const TOKEN_STORAGE_KEY = 'wardrop_auth_token';
 
+/** Dikirim ke window saat API membalas 401 agar AuthContext membersihkan sesi. */
+export const UNAUTHORIZED_EVENT = 'wardrop:unauthorized';
+
+const REQUEST_TIMEOUT_MS = 20_000;
+
 export function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 }
@@ -42,7 +47,7 @@ export async function apiFetch<T>(
   path: string,
   options: RequestInit & { token?: string | null } = {},
 ): Promise<ApiEnvelope<T>> {
-  const { token, headers, ...rest } = options;
+  const { token, headers, signal, ...rest } = options;
   const authToken = token !== undefined ? token : getStoredToken();
 
   const mergedHeaders = new Headers(headers);
@@ -54,11 +59,31 @@ export async function apiFetch<T>(
     mergedHeaders.set('Authorization', `Bearer ${authToken}`);
   }
 
-  const res = await fetch(`${getApiBaseUrl()}${path}`, {
-    ...rest,
-    headers: mergedHeaders,
-    cache: 'no-store',
-  });
+  // Timeout bawaan agar halaman tidak menggantung selamanya saat server tidak merespons.
+  // Signal dari pemanggil (bila ada) tetap dihormati.
+  const timeoutController = signal ? null : new AbortController();
+  const timeoutId = timeoutController
+    ? setTimeout(() => timeoutController.abort(), REQUEST_TIMEOUT_MS)
+    : null;
+
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...rest,
+      headers: mergedHeaders,
+      cache: 'no-store',
+      signal: signal ?? timeoutController?.signal,
+    });
+  } catch (err) {
+    // Kegagalan jaringan/timeout bukan ApiError dari server; bungkus agar
+    // pemanggil selalu menerima pesan Bahasa Indonesia yang konsisten.
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('Permintaan ke server terlalu lama. Periksa koneksi lalu coba lagi.', 0, 'TIMEOUT');
+    }
+    throw new ApiError('Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.', 0, 'NETWORK_ERROR');
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 
   const json = await res.json().catch(() => ({
     success: false,
@@ -67,6 +92,17 @@ export async function apiFetch<T>(
   }));
 
   if (!res.ok || json.success === false) {
+    // 401 pada endpoint auth (mis. password salah saat login) bukan berarti sesi
+    // yang sedang aktif kedaluwarsa, jadi jangan bersihkan sesi untuk jalur itu.
+    const isAuthEndpoint = path.startsWith('/auth/');
+    if (res.status === 401 && authToken && !isAuthEndpoint) {
+      // Token kedaluwarsa/dicabut: bersihkan sesi lokal dan beri tahu AuthContext
+      // agar halaman terproteksi mengarahkan pengguna ke login, bukan macet.
+      setStoredToken(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      }
+    }
     throw new ApiError(
       json.message || 'Terjadi kesalahan pada server.',
       res.status,

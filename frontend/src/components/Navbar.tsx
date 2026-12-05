@@ -78,6 +78,7 @@ export function Navbar() {
                 type="button"
                 className="inline-flex items-center rounded-md border border-neutral-200 p-1.5 text-neutral-500 hover:border-neutral-900 hover:text-neutral-950 transition-colors"
                 title="Keluar"
+                aria-label="Keluar dari akun"
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>

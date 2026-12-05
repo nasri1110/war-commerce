@@ -18,16 +18,25 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     apiFetch<Product>(`/products/${slug}`)
       .then((res) => {
+        if (cancelled) return;
         setProduct(res.data);
         if (res.data.variants.length > 0) {
           setSelectedVariantId(res.data.variants[0].id);
         }
       })
-      .catch(() => setMessage('Produk tidak ditemukan.'));
+      .catch((err) => {
+        if (cancelled) return;
+        setMessage(err instanceof ApiError ? err.message : 'Produk tidak ditemukan.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   if (!product) {
@@ -41,8 +50,9 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
       router.push('/login');
       return;
     }
-    if (!activeVariant) return;
+    if (!activeVariant || adding) return;
 
+    setAdding(true);
     setMessage(null);
     try {
       await apiFetch('/cart/items', {
@@ -53,6 +63,8 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
       setMessage('Ditambahkan ke tas belanja.');
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : 'Gagal menambahkan item.');
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -85,7 +97,11 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
                 <button
                   key={variant.id}
                   type="button"
-                  onClick={() => setSelectedVariantId(variant.id)}
+                  onClick={() => {
+                    setSelectedVariantId(variant.id);
+                    // Jumlah dari varian sebelumnya bisa melebihi stok varian ini.
+                    setQty((q) => Math.min(q, Math.max(1, variant.stock_regular)));
+                  }}
                   className={`rounded border px-3.5 py-2 text-xs font-medium transition-colors ${
                     variant.id === activeVariant?.id
                       ? 'border-neutral-950 bg-neutral-950 text-white'
@@ -105,7 +121,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
               min={1}
               max={activeVariant?.stock_regular || 1}
               value={qty}
-              onChange={(e) => setQty(Math.max(1, Number(e.target.value)))}
+              onChange={(e) => setQty(Math.min(activeVariant?.stock_regular || 1, Math.max(1, Number(e.target.value) || 1)))}
               className="w-20 rounded border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-950"
             />
           </div>
@@ -117,11 +133,11 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
           )}
           <button
             type="button"
-            disabled={!activeVariant || activeVariant.stock_regular <= 0}
+            disabled={!activeVariant || activeVariant.stock_regular <= 0 || adding}
             onClick={handleAddToCart}
             className="inline-flex w-full items-center justify-center gap-2 rounded bg-neutral-950 py-3.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-neutral-800 disabled:opacity-40"
           >
-            <ShoppingBag className="h-4 w-4" /> Tambahkan ke Tas Belanja
+            <ShoppingBag className="h-4 w-4" /> {adding ? 'Menambahkan...' : 'Tambahkan ke Tas Belanja'}
           </button>
         </div>
       </div>

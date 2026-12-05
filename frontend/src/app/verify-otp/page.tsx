@@ -16,6 +16,7 @@ function VerifyOtpInner() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,6 +38,8 @@ function VerifyOtpInner() {
   };
 
   const handleResend = async () => {
+    if (resending) return;
+    setResending(true);
     setError(null);
     setMessage(null);
     try {
@@ -47,6 +50,8 @@ function VerifyOtpInner() {
       setMessage(res.message);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengirim ulang OTP.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -65,7 +70,7 @@ function VerifyOtpInner() {
         <input
           type="email"
           required
-          placeholder="Email"
+          placeholder="Email" aria-label="Email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950"
@@ -73,7 +78,7 @@ function VerifyOtpInner() {
         <input
           required
           maxLength={6}
-          placeholder="6 Digit Kode OTP"
+          placeholder="6 Digit Kode OTP" aria-label="Kode OTP 6 digit"
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-3 text-center font-mono text-xl sm:text-2xl tracking-[0.35em] sm:tracking-[0.5em] text-neutral-950"
@@ -87,8 +92,13 @@ function VerifyOtpInner() {
         </button>
       </form>
 
-      <button type="button" onClick={handleResend} className="w-full text-center text-xs font-medium text-neutral-700 underline">
-        Kirim Ulang Kode OTP
+      <button
+        type="button"
+        disabled={resending}
+        onClick={handleResend}
+        className="w-full text-center text-xs font-medium text-neutral-700 underline disabled:opacity-50"
+      >
+        {resending ? 'Mengirim...' : 'Kirim Ulang Kode OTP'}
       </button>
     </div>
   );

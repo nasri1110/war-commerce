@@ -14,9 +14,12 @@ export default function ForgotPasswordPage() {
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    setLoading(true);
     setError(null);
     try {
       const res = await apiFetch('/auth/forgot-password', {
@@ -27,11 +30,15 @@ export default function ForgotPasswordPage() {
       setStep('reset');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengirim OTP.');
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    setLoading(true);
     setError(null);
     try {
       await apiFetch('/auth/reset-password', {
@@ -46,6 +53,8 @@ export default function ForgotPasswordPage() {
       router.push('/login');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Reset password gagal.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -60,13 +69,17 @@ export default function ForgotPasswordPage() {
           <input
             type="email"
             required
-            placeholder="Masukkan Email Akun"
+            placeholder="Masukkan Email Akun" aria-label="Email akun"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950"
           />
-          <button type="submit" className="w-full rounded bg-neutral-950 py-3 text-xs font-semibold uppercase tracking-wider text-white">
-            Kirim Kode OTP Reset
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded bg-neutral-950 py-3 text-xs font-semibold uppercase tracking-wider text-white disabled:opacity-50"
+          >
+            {loading ? 'Mengirim...' : 'Kirim Kode OTP Reset'}
           </button>
         </form>
       ) : (
@@ -74,15 +87,15 @@ export default function ForgotPasswordPage() {
           <input
             required
             maxLength={6}
-            placeholder="6 Digit Kode OTP"
+            placeholder="6 Digit Kode OTP" aria-label="Kode OTP 6 digit"
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950"
           />
           <input
             type="password"
             required
-            placeholder="Password Baru"
+            placeholder="Password Baru" aria-label="Password baru"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950"
@@ -90,13 +103,17 @@ export default function ForgotPasswordPage() {
           <input
             type="password"
             required
-            placeholder="Konfirmasi Password Baru"
+            placeholder="Konfirmasi Password Baru" aria-label="Konfirmasi password baru"
             value={passwordConfirmation}
             onChange={(e) => setPasswordConfirmation(e.target.value)}
             className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950"
           />
-          <button type="submit" className="w-full rounded bg-neutral-950 py-3 text-xs font-semibold uppercase tracking-wider text-white">
-            Simpan Password Baru
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded bg-neutral-950 py-3 text-xs font-semibold uppercase tracking-wider text-white disabled:opacity-50"
+          >
+            {loading ? 'Menyimpan...' : 'Simpan Password Baru'}
           </button>
         </form>
       )}

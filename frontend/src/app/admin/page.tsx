@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
@@ -24,6 +24,20 @@ export default function AdminDashboardPage() {
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Penjaga double-submit: klik ganda tidak boleh mengirim mutasi yang sama dua kali.
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const withBusy = async (fn: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
 
   const [newProduct, setNewProduct] = useState({
     name: '',
@@ -81,7 +95,8 @@ export default function AdminDashboardPage() {
     }
   }, [user, isLoading, router, loadAll]);
 
-  const handleUpdateOrderStatus = async (orderId: number, status: string) => {
+  const handleUpdateOrderStatus = (orderId: number, status: string) =>
+    withBusy(async () => {
     setError(null);
     setFeedback(null);
     try {
@@ -94,9 +109,10 @@ export default function AdminDashboardPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengubah status.');
     }
-  };
+    });
 
-  const handleShipOrder = async (orderId: number) => {
+  const handleShipOrder = (orderId: number) =>
+    withBusy(async () => {
     const tracking = resiInputs[orderId]?.trim();
     if (!tracking) {
       setError('Masukkan nomor resi terlebih dahulu.');
@@ -114,10 +130,11 @@ export default function AdminDashboardPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menyimpan resi.');
     }
-  };
+    });
 
-  const handleCreateProduct = async (e: React.FormEvent) => {
+  const handleCreateProduct = (e: React.FormEvent) => {
     e.preventDefault();
+    return withBusy(async () => {
     setError(null);
     setFeedback(null);
     try {
@@ -143,10 +160,12 @@ export default function AdminDashboardPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal membuat produk.');
     }
+    });
   };
 
-  const handleCreateWar = async (e: React.FormEvent) => {
+  const handleCreateWar = (e: React.FormEvent) => {
     e.preventDefault();
+    return withBusy(async () => {
     setError(null);
     setFeedback(null);
     try {
@@ -175,9 +194,11 @@ export default function AdminDashboardPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal membuat event rilis.');
     }
+    });
   };
 
-  const handleSyncRedis = async (eventId: number) => {
+  const handleSyncRedis = (eventId: number) =>
+    withBusy(async () => {
     setError(null);
     try {
       await apiFetch(`/admin/war-events/${eventId}/sync-redis`, { method: 'POST' });
@@ -185,9 +206,10 @@ export default function AdminDashboardPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal sinkronisasi Redis.');
     }
-  };
+    });
 
-  const handleToggleCodBlock = async (customer: User) => {
+  const handleToggleCodBlock = (customer: User) =>
+    withBusy(async () => {
     setError(null);
     try {
       await apiFetch(`/admin/users/${customer.id}/cod-block`, {
@@ -202,7 +224,7 @@ export default function AdminDashboardPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal mengubah status COD.');
     }
-  };
+    });
 
   if (isLoading || !user) return <div className="h-48 animate-pulse rounded-md bg-neutral-200/70" />;
 
@@ -262,6 +284,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white">
+            {orders.length === 0 && <p className="p-4 text-sm text-neutral-500">Belum ada pesanan pada filter ini.</p>}
             {orders.map((order) => (
               <div key={order.id} className="p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -282,7 +305,8 @@ export default function AdminDashboardPage() {
                     <button
                       type="button"
                       onClick={() => handleUpdateOrderStatus(order.id, 'processing')}
-                      className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white"
+                      disabled={busy}
+                      className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white disabled:opacity-50"
                     >
                       Proses Packing
                     </button>
@@ -299,7 +323,8 @@ export default function AdminDashboardPage() {
                       <button
                         type="button"
                         onClick={() => handleShipOrder(order.id)}
-                        className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white"
+                      disabled={busy}
+                        className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white disabled:opacity-50"
                       >
                         Kirim & Simpan Resi
                       </button>
@@ -310,7 +335,8 @@ export default function AdminDashboardPage() {
                     <button
                       type="button"
                       onClick={() => handleUpdateOrderStatus(order.id, 'completed')}
-                      className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white"
+                      disabled={busy}
+                      className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white disabled:opacity-50"
                     >
                       Tandai Selesai
                     </button>
@@ -320,6 +346,7 @@ export default function AdminDashboardPage() {
                     <button
                       type="button"
                       onClick={() => handleUpdateOrderStatus(order.id, 'cancelled')}
+                      disabled={busy}
                       className="rounded border border-red-200 px-3 py-1.5 font-medium text-red-700 hover:bg-red-50"
                     >
                       Batalkan & Pulihkan Stok
@@ -381,12 +408,13 @@ export default function AdminDashboardPage() {
                 className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
               />
             </div>
-            <button type="submit" className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white">
-              Simpan Produk
+            <button type="submit" disabled={busy} className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
+              {busy ? 'Menyimpan...' : 'Simpan Produk'}
             </button>
           </form>
 
           <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white lg:col-span-2">
+            {products.length === 0 && <p className="p-4 text-sm text-neutral-500">Belum ada produk.</p>}
             {products.map((p) => (
               <div key={p.id} className="p-4">
                 <div className="font-semibold text-neutral-950">{p.name}</div>
@@ -480,12 +508,13 @@ export default function AdminDashboardPage() {
               />
               Izinkan COD untuk rilis ini
             </label>
-            <button type="submit" className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white">
-              Simpan & Sync Redis
+            <button type="submit" disabled={busy} className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
+              {busy ? 'Menyimpan...' : 'Simpan & Sync Redis'}
             </button>
           </form>
 
           <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white lg:col-span-2">
+            {warEvents.length === 0 && <p className="p-4 text-sm text-neutral-500">Belum ada event rilis.</p>}
             {warEvents.map((ev) => (
               <div key={ev.id} className="p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -498,6 +527,7 @@ export default function AdminDashboardPage() {
                   <button
                     type="button"
                     onClick={() => handleSyncRedis(ev.id)}
+                      disabled={busy}
                     className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2.5 py-1 text-xs text-neutral-700 hover:border-neutral-900"
                   >
                     <RefreshCw className="h-3 w-3" /> Sync Redis
@@ -524,6 +554,7 @@ export default function AdminDashboardPage() {
 
       {tab === 'users' && (
         <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white">
+          {customers.length === 0 && <p className="p-4 text-sm text-neutral-500">Belum ada customer terdaftar.</p>}
           {customers.map((c) => (
             <div key={c.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
               <div>
@@ -535,6 +566,7 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => handleToggleCodBlock(c)}
+                      disabled={busy}
                 className={`rounded border px-3 py-1.5 text-xs font-medium ${
                   c.is_cod_blocked
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-800'

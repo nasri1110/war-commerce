@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Plus, RefreshCw, Zap } from 'lucide-react';
@@ -21,14 +21,21 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
   const [busyId, setBusyId] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const loadingEventRef = useRef(false);
+
   const loadEvent = useCallback(async () => {
+    // Polling 4 detik tidak boleh menumpuk request saat server lambat:
+    // respons lama yang tiba belakangan bisa menimpa angka stok terbaru.
+    if (loadingEventRef.current) return;
+    loadingEventRef.current = true;
     try {
       const res = await apiFetch<WarEvent>(`/war-events/${slug}`);
       setEvent(res.data);
       setServerTime(res.meta.server_time);
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Rilis tidak ditemukan.');
+      setMessage(err instanceof ApiError ? err.message : 'Rilis tidak ditemukan.');
     } finally {
+      loadingEventRef.current = false;
       setLoading(false);
     }
   }, [slug]);
@@ -121,6 +128,12 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
 
       {message && (
         <div className="rounded-md border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900">{message}</div>
+      )}
+
+      {event.items.length === 0 && (
+        <div className="rounded-md border border-neutral-200 bg-white p-12 text-center text-sm text-neutral-500">
+          Belum ada item pada rilis ini.
+        </div>
       )}
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">

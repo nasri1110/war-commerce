@@ -14,6 +14,12 @@ describe('formatRupiah', () => {
   it('memformat angka kecil tanpa pemisah ribuan', () => {
     expect(rupiah(999)).toBe('Rp 999');
   });
+
+  it('nilai tidak valid (NaN/Infinity) ditampilkan sebagai Rp 0, bukan "Rp NaN"', () => {
+    expect(rupiah(Number.NaN)).toBe('Rp 0');
+    expect(rupiah(Number.POSITIVE_INFINITY)).toBe('Rp 0');
+    expect(rupiah(Number.NEGATIVE_INFINITY)).toBe('Rp 0');
+  });
 });
 
 describe('formatDateTimeID', () => {
@@ -27,6 +33,11 @@ describe('formatDateTimeID', () => {
     const hasil = formatDateTimeID('2026-12-05T10:30:00.000Z');
     expect(hasil).toContain('2026');
     expect(hasil).not.toBe('-');
+  });
+
+  it('mengembalikan "-" untuk string tanggal tidak valid, bukan "Invalid Date"', () => {
+    expect(formatDateTimeID('bukan-tanggal')).toBe('-');
+    expect(formatDateTimeID('2026-13-45T99:99:99Z')).toBe('-');
   });
 });
 
