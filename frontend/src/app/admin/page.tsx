@@ -2,14 +2,59 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import {
+  Ban,
+  CalendarClock,
+  CheckCheck,
+  Package,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShoppingBag,
+  Trash2,
+  Truck,
+  Users,
+  X,
+  Zap,
+} from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  ConfirmModal,
+  DashboardSkeleton,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  ProgressBar,
+  Select,
+  Tabs,
+  Textarea,
+  Toast,
+} from '@/components/ui';
 import type { Order, Product, User, WarEvent } from '@/types/api';
 
 type Tab = 'orders' | 'products' | 'war' | 'users';
+
+const WAR_STATUS_TONE: Record<WarEvent['status'], 'neutral' | 'info' | 'success' | 'dark'> = {
+  draft: 'neutral',
+  scheduled: 'info',
+  active: 'success',
+  ended: 'dark',
+};
+
+const WAR_STATUS_LABEL: Record<WarEvent['status'], string> = {
+  draft: 'Draft',
+  scheduled: 'Terjadwal',
+  active: 'Aktif',
+  ended: 'Berakhir',
+};
 
 export default function AdminDashboardPage() {
   const { user, isLoading } = useAuth();
@@ -77,6 +122,8 @@ export default function AdminDashboardPage() {
 
   const [warForm, setWarForm] = useState(emptyWarForm);
   const [editingWarId, setEditingWarId] = useState<number | null>(null);
+  // Event yang menunggu konfirmasi hapus lewat modal (pengganti window.confirm).
+  const [warToDelete, setWarToDelete] = useState<WarEvent | null>(null);
 
   const toLocalInput = (iso: string) => {
     const d = new Date(iso);
@@ -261,7 +308,12 @@ export default function AdminDashboardPage() {
   };
 
   const handleDeleteWar = (ev: WarEvent) => {
-    if (!window.confirm(`Hapus event rilis "${ev.title}"? Tindakan ini tidak bisa dibatalkan.`)) return;
+    setWarToDelete(ev);
+  };
+
+  const confirmDeleteWar = () => {
+    const ev = warToDelete;
+    if (!ev) return;
     return withBusy(async () => {
     setError(null);
     setFeedback(null);
@@ -269,6 +321,7 @@ export default function AdminDashboardPage() {
       await apiFetch(`/admin/war-events/${ev.id}`, { method: 'DELETE' });
       if (editingWarId === ev.id) cancelEditWar();
       setFeedback(`Event rilis "${ev.title}" dihapus.`);
+      setWarToDelete(null);
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menghapus event rilis.');
@@ -305,486 +358,607 @@ export default function AdminDashboardPage() {
     }
     });
 
-  if (isLoading || !user) return <div className="h-48 animate-pulse rounded-md bg-neutral-200/70" />;
+  if (isLoading || !user) return <DashboardSkeleton />;
 
   const allVariants = products.flatMap((p) =>
     p.variants.map((v) => ({ id: v.id, label: `${p.name} — ${v.name} (${v.sku})` })),
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-4">
-        <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">Operasional</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-950">Panel Admin</h1>
-        </div>
+    <div className="animate-fade-up space-y-8">
+      <PageHeader
+        eyebrow="Operasional"
+        title="Panel Admin"
+        description="Kelola pesanan, katalog produk, jadwal rilis terbatas, dan akses COD pelanggan."
+      >
+        <Tabs
+          ariaLabel="Bagian panel admin"
+          active={tab}
+          onChange={setTab}
+          items={[
+            { id: 'orders', label: 'Pesanan', count: orders.length },
+            { id: 'products', label: 'Produk', count: products.length },
+            { id: 'war', label: 'Rilis', count: warEvents.length },
+            { id: 'users', label: 'Customer & COD', count: customers.length },
+          ]}
+        />
+      </PageHeader>
 
-        <div className="flex flex-wrap gap-1.5 rounded-md border border-neutral-200 bg-white p-1">
-          {[
-            { id: 'orders', label: `Pesanan (${orders.length})` },
-            { id: 'products', label: `Produk (${products.length})` },
-            { id: 'war', label: `Rilis (${warEvents.length})` },
-            { id: 'users', label: `Customer & COD (${customers.length})` },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as Tab)}
-              className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
-                tab === t.id ? 'bg-neutral-950 text-white' : 'text-neutral-600 hover:text-neutral-950'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {feedback && <div className="rounded border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{feedback}</div>}
-      {error && <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+      <Toast
+        feedback={feedback}
+        error={error}
+        onCloseFeedback={() => setFeedback(null)}
+        onCloseError={() => setError(null)}
+      />
 
       {tab === 'orders' && (
-        <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900"
-            >
-              <option value="">Semua Status</option>
-              <option value="pending_payment">Pending Payment</option>
-              <option value="paid">Paid</option>
-              <option value="processing">Processing</option>
-              <option value="shipped">Shipped</option>
-              <option value="completed">Completed</option>
-              <option value="expired">Expired</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
-          </div>
-
-          <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white">
-            {orders.length === 0 && <p className="p-4 text-sm text-neutral-500">Belum ada pesanan pada filter ini.</p>}
+        <Card>
+          <CardHeader
+            eyebrow="Fulfillment"
+            title="Pesanan Masuk"
+            description="Proses packing, input resi, dan pantau status pembayaran."
+            actions={
+              <Select
+                aria-label="Filter status pesanan"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-48 py-2 text-xs"
+              >
+                <option value="">Semua Status</option>
+                <option value="pending_payment">Pending Payment</option>
+                <option value="paid">Paid</option>
+                <option value="processing">Processing</option>
+                <option value="shipped">Shipped</option>
+                <option value="completed">Completed</option>
+                <option value="expired">Expired</option>
+                <option value="cancelled">Cancelled</option>
+              </Select>
+            }
+          />
+          <div className="mt-5 divide-y divide-neutral-100 border-t border-neutral-100">
+            {orders.length === 0 && (
+              <EmptyState
+                icon={ShoppingBag}
+                title="Tidak ada pesanan"
+                description="Belum ada pesanan pada filter ini. Pesanan baru akan muncul di sini secara otomatis."
+              />
+            )}
             {orders.map((order) => (
-              <div key={order.id} className="p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-sm font-semibold text-neutral-950">{order.order_number}</span>
-                    <span className="ml-3 text-xs text-neutral-500">
-                      {order.user?.name} ({order.payment_method.toUpperCase()})
-                    </span>
+              <div key={order.id} className="space-y-3.5 px-5 py-5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono text-sm font-semibold tracking-tight text-neutral-950">
+                        {order.order_number}
+                      </span>
+                      {order.war_event && (
+                        <Badge tone="brass">
+                          <Zap className="h-3 w-3" strokeWidth={2} />
+                          {order.war_event.title}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-neutral-500">
+                      {order.user?.name} • {order.payment_method.toUpperCase()} • {order.items.length} item •{' '}
+                      {formatDateTimeID(order.created_at)}
+                    </p>
+                    {order.tracking_number && (
+                      <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-neutral-500">
+                        <Truck className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        Resi: <span className="font-mono font-medium text-neutral-800">{order.tracking_number}</span>
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-sm font-semibold tabular-nums text-neutral-950">{formatRupiah(order.total_amount)}</span>
+                    <span className="font-display text-base font-semibold tabular-nums text-neutral-950">
+                      {formatRupiah(order.total_amount)}
+                    </span>
                     <StatusBadge status={order.status} />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
                   {order.status === 'paid' && (
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateOrderStatus(order.id, 'processing')}
-                      disabled={busy}
-                      className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white disabled:opacity-50"
-                    >
+                    <Button size="sm" onClick={() => handleUpdateOrderStatus(order.id, 'processing')} disabled={busy}>
+                      <Package className="h-3.5 w-3.5" strokeWidth={2} />
                       Proses Packing
-                    </button>
+                    </Button>
                   )}
 
                   {(order.status === 'paid' || order.status === 'processing') && (
-                    <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
-                      <input
+                    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                      <Input
                         placeholder="Masukkan Nomor Resi"
+                        aria-label={`Nomor resi pesanan ${order.order_number}`}
                         value={resiInputs[order.id] ?? ''}
                         onChange={(e) => setResiInputs({ ...resiInputs, [order.id]: e.target.value })}
-                        className="min-w-0 flex-1 sm:flex-initial rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-950"
+                        className="min-w-0 flex-1 py-2 text-xs sm:w-52 sm:flex-initial"
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleShipOrder(order.id)}
-                      disabled={busy}
-                        className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white disabled:opacity-50"
-                      >
+                      <Button size="sm" onClick={() => handleShipOrder(order.id)} disabled={busy}>
+                        <Truck className="h-3.5 w-3.5" strokeWidth={2} />
                         Kirim & Simpan Resi
-                      </button>
+                      </Button>
                     </div>
                   )}
 
                   {order.status === 'shipped' && (
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateOrderStatus(order.id, 'completed')}
-                      disabled={busy}
-                      className="rounded bg-neutral-950 px-3 py-1.5 font-medium text-white disabled:opacity-50"
-                    >
+                    <Button size="sm" onClick={() => handleUpdateOrderStatus(order.id, 'completed')} disabled={busy}>
+                      <CheckCheck className="h-3.5 w-3.5" strokeWidth={2} />
                       Tandai Selesai
-                    </button>
+                    </Button>
                   )}
 
                   {(order.status === 'pending_payment' || order.status === 'paid' || order.status === 'processing') && (
-                    <button
-                      type="button"
+                    <Button
+                      size="sm"
+                      variant="dangerSoft"
                       onClick={() => handleUpdateOrderStatus(order.id, 'cancelled')}
                       disabled={busy}
-                      className="rounded border border-red-200 px-3 py-1.5 font-medium text-red-700 hover:bg-red-50"
                     >
+                      <Ban className="h-3.5 w-3.5" strokeWidth={2} />
                       Batalkan & Pulihkan Stok
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       )}
 
       {tab === 'products' && (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <form onSubmit={handleCreateProduct} className="h-fit rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-neutral-950">Tambah Produk Baru</h2>
-            <input
-              required
-              placeholder="Nama Produk"
-              value={newProduct.name}
-              onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-            <textarea
-              placeholder="Deskripsi"
-              value={newProduct.description}
-              onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input
-                required
-                placeholder="SKU Unik"
-                value={newProduct.sku}
-                onChange={(e) => setNewProduct({ ...newProduct, sku: e.target.value })}
-                className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-              <input
-                required
-                placeholder="Nama Varian"
-                value={newProduct.variant_name}
-                onChange={(e) => setNewProduct({ ...newProduct, variant_name: e.target.value })}
-                className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-              <input
-                type="number"
-                required
-                placeholder="Harga"
-                value={newProduct.price}
-                onChange={(e) => setNewProduct({ ...newProduct, price: Number(e.target.value) })}
-                className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-              <input
-                type="number"
-                required
-                placeholder="Stok Reguler"
-                value={newProduct.stock_regular}
-                onChange={(e) => setNewProduct({ ...newProduct, stock_regular: Number(e.target.value) })}
-                className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              />
-            </div>
-            <button type="submit" disabled={busy} className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
-              {busy ? 'Menyimpan...' : 'Simpan Produk'}
-            </button>
-          </form>
-
-          <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white lg:col-span-2">
-            {products.length === 0 && <p className="p-4 text-sm text-neutral-500">Belum ada produk.</p>}
-            {products.map((p) => (
-              <div key={p.id} className="p-4">
-                <div className="font-semibold text-neutral-950">{p.name}</div>
-                <div className="mt-2 space-y-1">
-                  {p.variants.map((v) => (
-                    <div key={v.id} className="flex justify-between text-xs text-neutral-500">
-                      <span>
-                        [{v.sku}] {v.name}
-                      </span>
-                      <span className="font-medium tabular-nums text-neutral-900">
-                        {formatRupiah(v.price)} • Stok: {v.stock_regular}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+        <div className="grid items-start gap-6 lg:grid-cols-3">
+          <Card className="lg:sticky lg:top-24">
+            <CardHeader eyebrow="Katalog" title="Tambah Produk Baru" description="Satu varian awal; varian lain bisa ditambah kemudian." />
+            <form onSubmit={handleCreateProduct} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
+              <Field label="Nama Produk">
+                <Input
+                  required
+                  placeholder="Mis. Hoodie Oversize Washed Black"
+                  value={newProduct.name}
+                  onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
+                />
+              </Field>
+              <Field label="Deskripsi">
+                <Textarea
+                  placeholder="Bahan, potongan, dan detail produk..."
+                  value={newProduct.description}
+                  onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })}
+                  rows={3}
+                />
+              </Field>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="SKU Unik">
+                  <Input
+                    required
+                    placeholder="SKU-001"
+                    value={newProduct.sku}
+                    onChange={(e) => setNewProduct({ ...newProduct, sku: e.target.value })}
+                    className="font-mono"
+                  />
+                </Field>
+                <Field label="Nama Varian">
+                  <Input
+                    required
+                    placeholder="Default"
+                    value={newProduct.variant_name}
+                    onChange={(e) => setNewProduct({ ...newProduct, variant_name: e.target.value })}
+                  />
+                </Field>
+                <Field label="Harga (Rp)">
+                  <Input
+                    type="number"
+                    required
+                    placeholder="250000"
+                    value={newProduct.price}
+                    onChange={(e) => setNewProduct({ ...newProduct, price: Number(e.target.value) })}
+                    className="tabular-nums"
+                  />
+                </Field>
+                <Field label="Stok Reguler">
+                  <Input
+                    type="number"
+                    required
+                    placeholder="20"
+                    value={newProduct.stock_regular}
+                    onChange={(e) => setNewProduct({ ...newProduct, stock_regular: Number(e.target.value) })}
+                    className="tabular-nums"
+                  />
+                </Field>
               </div>
-            ))}
-          </div>
+              <Button type="submit" disabled={busy} className="w-full">
+                <Plus className="h-4 w-4" strokeWidth={2} />
+                {busy ? 'Menyimpan...' : 'Simpan Produk'}
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="lg:col-span-2">
+            <CardHeader
+              eyebrow="Inventaris"
+              title="Daftar Produk"
+              description={`${products.length} produk terdaftar di katalog.`}
+            />
+            <div className="mt-5 border-t border-neutral-100">
+              <div className="hidden grid-cols-[1fr_auto] gap-4 px-5 py-3 sm:grid sm:px-6" aria-hidden="true">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Produk & Varian</span>
+                <span className="text-right text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Harga • Stok</span>
+              </div>
+              <div className="divide-y divide-neutral-100">
+                {products.length === 0 && (
+                  <EmptyState
+                    icon={Package}
+                    title="Belum ada produk"
+                    description="Tambahkan produk pertama lewat formulir di samping untuk mulai mengisi katalog."
+                  />
+                )}
+                {products.map((p) => (
+                  <div key={p.id} className="px-5 py-5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-display text-[15px] font-semibold tracking-tight text-neutral-950">{p.name}</span>
+                      {p.category && <Badge tone="neutral">{p.category.name}</Badge>}
+                      {!p.is_active && <Badge tone="warning">Nonaktif</Badge>}
+                    </div>
+                    <div className="mt-3 space-y-1.5">
+                      {p.variants.map((v) => (
+                        <div
+                          key={v.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-100 bg-stone-50/80 px-3.5 py-2.5 text-xs"
+                        >
+                          <span className="text-neutral-600">
+                            <span className="font-mono font-medium text-neutral-800">{v.sku}</span>
+                            <span className="mx-1.5 text-neutral-300">/</span>
+                            {v.name}
+                          </span>
+                          <span className="font-semibold tabular-nums text-neutral-950">
+                            {formatRupiah(v.price)}
+                            <span className="ml-2 font-normal text-neutral-500">Stok {v.stock_regular}</span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Card>
         </div>
       )}
 
       {tab === 'war' && (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <form onSubmit={handleSubmitWar} className="h-fit rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-neutral-950">
-                {editingWarId ? 'Edit Rilis Terbatas' : 'Jadwalkan Rilis Terbatas'}
-              </h2>
-              {editingWarId && (
-                <button
-                  type="button"
-                  onClick={cancelEditWar}
-                  className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2 py-1 text-[11px] text-neutral-700 hover:border-neutral-900"
-                >
-                  <X className="h-3 w-3" /> Batal Edit
-                </button>
-              )}
-            </div>
-            <input
-              required
-              placeholder="Judul Rilis"
-              value={warForm.title}
-              onChange={(e) => setWarForm({ ...warForm, title: e.target.value })}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+        <div className="grid items-start gap-6 lg:grid-cols-3">
+          <Card className="lg:sticky lg:top-24">
+            <CardHeader
+              eyebrow="Rilis Terbatas"
+              title={editingWarId ? 'Edit Rilis Terbatas' : 'Jadwalkan Rilis Terbatas'}
+              description="Atur jadwal, kuota stok, dan harga khusus rilis."
+              actions={
+                editingWarId ? (
+                  <Button size="sm" variant="secondary" onClick={cancelEditWar}>
+                    <X className="h-3.5 w-3.5" strokeWidth={2} /> Batal Edit
+                  </Button>
+                ) : undefined
+              }
             />
-            <textarea
-              placeholder="Deskripsi (opsional)"
-              value={warForm.description}
-              onChange={(e) => setWarForm({ ...warForm, description: e.target.value })}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-              rows={2}
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="text-[11px] text-neutral-600">
-                Mulai
-                <input
-                  type="datetime-local"
+            <form onSubmit={handleSubmitWar} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
+              <Field label="Judul Rilis">
+                <Input
                   required
-                  value={warForm.start_at}
-                  onChange={(e) => setWarForm({ ...warForm, start_at: e.target.value })}
-                  className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
+                  placeholder="Mis. Drop 04 — Midnight Series"
+                  value={warForm.title}
+                  onChange={(e) => setWarForm({ ...warForm, title: e.target.value })}
                 />
-              </label>
-              <label className="text-[11px] text-neutral-600">
-                Berakhir
-                <input
-                  type="datetime-local"
-                  required
-                  value={warForm.end_at}
-                  onChange={(e) => setWarForm({ ...warForm, end_at: e.target.value })}
-                  className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
+              </Field>
+              <Field label="Deskripsi (opsional)">
+                <Textarea
+                  placeholder="Cerita singkat di balik rilis ini..."
+                  value={warForm.description}
+                  onChange={(e) => setWarForm({ ...warForm, description: e.target.value })}
+                  rows={2}
                 />
-              </label>
-              <label className="text-[11px] text-neutral-600">
-                Status
-                <select
-                  value={warForm.status}
-                  onChange={(e) => setWarForm({ ...warForm, status: e.target.value })}
-                  className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
-                >
-                  <option value="draft">Draft</option>
-                  <option value="scheduled">Terjadwal</option>
-                  <option value="active">Aktif</option>
-                  <option value="ended">Berakhir</option>
-                </select>
-              </label>
-              <label className="text-[11px] text-neutral-600">
-                Batas Bayar (menit)
-                <input
-                  type="number"
-                  min={3}
-                  max={120}
-                  required
-                  value={warForm.payment_timeout_minutes}
-                  onChange={(e) => setWarForm({ ...warForm, payment_timeout_minutes: Number(e.target.value) })}
-                  className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
-                />
-              </label>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-neutral-600">Item Rilis</span>
-                <button
-                  type="button"
-                  onClick={() => setWarForm({ ...warForm, items: [...warForm.items, { ...emptyWarItem(), product_variant_id: allVariants[0]?.id ?? 0 }] })}
-                  className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2 py-1 text-[11px] text-neutral-700 hover:border-neutral-900"
-                >
-                  <Plus className="h-3 w-3" /> Tambah Item
-                </button>
+              </Field>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Mulai">
+                  <Input
+                    type="datetime-local"
+                    required
+                    value={warForm.start_at}
+                    onChange={(e) => setWarForm({ ...warForm, start_at: e.target.value })}
+                    className="py-2 text-xs"
+                  />
+                </Field>
+                <Field label="Berakhir">
+                  <Input
+                    type="datetime-local"
+                    required
+                    value={warForm.end_at}
+                    onChange={(e) => setWarForm({ ...warForm, end_at: e.target.value })}
+                    className="py-2 text-xs"
+                  />
+                </Field>
+                <Field label="Status">
+                  <Select
+                    value={warForm.status}
+                    onChange={(e) => setWarForm({ ...warForm, status: e.target.value })}
+                    className="py-2 text-xs"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="scheduled">Terjadwal</option>
+                    <option value="active">Aktif</option>
+                    <option value="ended">Berakhir</option>
+                  </Select>
+                </Field>
+                <Field label="Batas Bayar (menit)">
+                  <Input
+                    type="number"
+                    min={3}
+                    max={120}
+                    required
+                    value={warForm.payment_timeout_minutes}
+                    onChange={(e) => setWarForm({ ...warForm, payment_timeout_minutes: Number(e.target.value) })}
+                    className="py-2 text-xs tabular-nums"
+                  />
+                </Field>
               </div>
-              {warForm.items.map((it, idx) => (
-                <div key={it.id ?? `new-${idx}`} className="space-y-2 rounded border border-neutral-200 bg-stone-50 p-3">
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={it.product_variant_id}
-                      onChange={(e) =>
-                        setWarForm({
-                          ...warForm,
-                          items: warForm.items.map((x, i) => (i === idx ? { ...x, product_variant_id: Number(e.target.value) } : x)),
-                        })
-                      }
-                      className="w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
-                    >
-                      {allVariants.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </select>
-                    {warForm.items.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label="Hapus item"
-                        onClick={() => setWarForm({ ...warForm, items: warForm.items.filter((_, i) => i !== idx) })}
-                        className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 hover:border-red-400"
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Item Rilis</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setWarForm({ ...warForm, items: [...warForm.items, { ...emptyWarItem(), product_variant_id: allVariants[0]?.id ?? 0 }] })}
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2} /> Tambah Item
+                  </Button>
+                </div>
+                {warForm.items.map((it, idx) => (
+                  <div key={it.id ?? `new-${idx}`} className="space-y-3 rounded-2xl border border-neutral-200/90 bg-stone-50/80 p-4">
+                    <div className="flex items-center gap-2">
+                      <Select
+                        aria-label="Varian produk item rilis"
+                        value={it.product_variant_id}
+                        onChange={(e) =>
+                          setWarForm({
+                            ...warForm,
+                            items: warForm.items.map((x, i) => (i === idx ? { ...x, product_variant_id: Number(e.target.value) } : x)),
+                          })
+                        }
+                        className="py-2 text-xs"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                        {allVariants.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </Select>
+                      {warForm.items.length > 1 && (
+                        <Button
+                          size="sm"
+                          variant="dangerSoft"
+                          aria-label="Hapus item"
+                          onClick={() => setWarForm({ ...warForm, items: warForm.items.filter((_, i) => i !== idx) })}
+                          className="shrink-0 px-2.5"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
+                        </Button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <Field label="Harga Rilis (Rp)">
+                        <Input
+                          type="number"
+                          required
+                          value={it.war_price}
+                          onChange={(e) =>
+                            setWarForm({
+                              ...warForm,
+                              items: warForm.items.map((x, i) => (i === idx ? { ...x, war_price: Number(e.target.value) } : x)),
+                            })
+                          }
+                          className="px-2.5 py-2 text-xs tabular-nums"
+                        />
+                      </Field>
+                      <Field label="Kuota Stok">
+                        <Input
+                          type="number"
+                          required
+                          value={it.allocated_stock}
+                          onChange={(e) =>
+                            setWarForm({
+                              ...warForm,
+                              items: warForm.items.map((x, i) => (i === idx ? { ...x, allocated_stock: Number(e.target.value) } : x)),
+                            })
+                          }
+                          className="px-2.5 py-2 text-xs tabular-nums"
+                        />
+                      </Field>
+                      <Field label="Maks/Akun">
+                        <Input
+                          type="number"
+                          min={1}
+                          max={10}
+                          required
+                          value={it.max_qty_per_user}
+                          onChange={(e) =>
+                            setWarForm({
+                              ...warForm,
+                              items: warForm.items.map((x, i) => (i === idx ? { ...x, max_qty_per_user: Number(e.target.value) } : x)),
+                            })
+                          }
+                          className="px-2.5 py-2 text-xs tabular-nums"
+                        />
+                      </Field>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <label className="text-[11px] text-neutral-600">
-                      Harga Rilis (Rp)
-                      <input
-                        type="number"
-                        required
-                        value={it.war_price}
-                        onChange={(e) =>
-                          setWarForm({
-                            ...warForm,
-                            items: warForm.items.map((x, i) => (i === idx ? { ...x, war_price: Number(e.target.value) } : x)),
-                          })
-                        }
-                        className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
-                      />
-                    </label>
-                    <label className="text-[11px] text-neutral-600">
-                      Kuota Stok
-                      <input
-                        type="number"
-                        required
-                        value={it.allocated_stock}
-                        onChange={(e) =>
-                          setWarForm({
-                            ...warForm,
-                            items: warForm.items.map((x, i) => (i === idx ? { ...x, allocated_stock: Number(e.target.value) } : x)),
-                          })
-                        }
-                        className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
-                      />
-                    </label>
-                    <label className="text-[11px] text-neutral-600">
-                      Maks/Akun
-                      <input
-                        type="number"
-                        min={1}
-                        max={10}
-                        required
-                        value={it.max_qty_per_user}
-                        onChange={(e) =>
-                          setWarForm({
-                            ...warForm,
-                            items: warForm.items.map((x, i) => (i === idx ? { ...x, max_qty_per_user: Number(e.target.value) } : x)),
-                          })
-                        }
-                        className="mt-1 w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-950"
-                      />
-                    </label>
+                ))}
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-sm text-neutral-700 shadow-soft transition-colors hover:border-neutral-300">
+                <input
+                  type="checkbox"
+                  checked={warForm.allow_cod}
+                  onChange={(e) => setWarForm({ ...warForm, allow_cod: e.target.checked })}
+                  className="h-4 w-4 rounded border-neutral-300 accent-neutral-950"
+                />
+                Izinkan COD untuk rilis ini
+              </label>
+              <Button type="submit" disabled={busy} className="w-full">
+                <Zap className="h-4 w-4" strokeWidth={2} />
+                {busy ? 'Menyimpan...' : editingWarId ? 'Simpan Perubahan & Sync Redis' : 'Simpan & Sync Redis'}
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="lg:col-span-2">
+            <CardHeader
+              eyebrow="Jadwal Rilis"
+              title="Event Rilis Terbatas"
+              description={`${warEvents.length} event terjadwal di WarDrop.`}
+            />
+            <div className="mt-5 divide-y divide-neutral-100 border-t border-neutral-100">
+              {warEvents.length === 0 && (
+                <EmptyState
+                  icon={CalendarClock}
+                  title="Belum ada event rilis"
+                  description="Jadwalkan rilis terbatas pertama lewat formulir di samping untuk mulai menjual dengan sistem war."
+                />
+              )}
+              {warEvents.map((ev) => (
+                <div key={ev.id} className="space-y-4 px-5 py-5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="font-display text-[15px] font-semibold tracking-tight text-neutral-950">{ev.title}</span>
+                        <Badge tone={WAR_STATUS_TONE[ev.status]}>{WAR_STATUS_LABEL[ev.status]}</Badge>
+                        {ev.is_live_now && (
+                          <Badge tone="danger">
+                            <span className="relative flex h-1.5 w-1.5">
+                              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-70" />
+                              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-red-600" />
+                            </span>
+                            Live
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-xs text-neutral-500">
+                        {formatDateTimeID(ev.start_at)} — {formatDateTimeID(ev.end_at)} • COD: {ev.allow_cod ? 'Ya' : 'Tidak'} •
+                        Batas bayar {ev.payment_timeout_minutes} menit
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button size="sm" variant="secondary" onClick={() => startEditWar(ev)} disabled={busy}>
+                        <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Edit
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => handleSyncRedis(ev.id)} disabled={busy}>
+                        <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} /> Sync Redis
+                      </Button>
+                      <Button size="sm" variant="dangerSoft" onClick={() => handleDeleteWar(ev)} disabled={busy}>
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={2} /> Hapus
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    {ev.items.map((it) => {
+                      const pct = it.allocated_stock > 0 ? Math.round((it.remaining_stock / it.allocated_stock) * 100) : 0;
+                      return (
+                        <div key={it.id} className="rounded-xl border border-neutral-100 bg-stone-50/80 px-4 py-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-neutral-800">
+                              {it.product_variant.product.name}
+                              <span className="ml-1.5 font-normal text-neutral-500">({it.product_variant.name})</span>
+                            </span>
+                            <span className="font-semibold tabular-nums text-neutral-950">
+                              {formatRupiah(it.war_price)}
+                              <span className="ml-2 font-normal text-neutral-500">
+                                Sisa {it.remaining_stock}/{it.allocated_stock}
+                              </span>
+                            </span>
+                          </div>
+                          <div className="mt-2.5 flex items-center gap-3">
+                            <ProgressBar pct={pct} tone={pct <= 15 ? 'danger' : 'dark'} className="flex-1" />
+                            <span className="w-10 text-right text-[11px] font-medium tabular-nums text-neutral-500">{pct}%</span>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
             </div>
-
-            <label className="flex items-center gap-2 text-xs text-neutral-700">
-              <input
-                type="checkbox"
-                checked={warForm.allow_cod}
-                onChange={(e) => setWarForm({ ...warForm, allow_cod: e.target.checked })}
-              />
-              Izinkan COD untuk rilis ini
-            </label>
-            <button type="submit" disabled={busy} className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
-              {busy ? 'Menyimpan...' : editingWarId ? 'Simpan Perubahan & Sync Redis' : 'Simpan & Sync Redis'}
-            </button>
-          </form>
-
-          <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white lg:col-span-2">
-            {warEvents.length === 0 && <p className="p-4 text-sm text-neutral-500">Belum ada event rilis.</p>}
-            {warEvents.map((ev) => (
-              <div key={ev.id} className="p-4 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-semibold text-neutral-950">{ev.title}</span>
-                    <span className="ml-2 rounded border border-neutral-200 bg-stone-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-neutral-700">
-                      {ev.status}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => startEditWar(ev)}
-                      disabled={busy}
-                      className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2.5 py-1 text-xs text-neutral-700 hover:border-neutral-900"
-                    >
-                      <Pencil className="h-3 w-3" /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSyncRedis(ev.id)}
-                      disabled={busy}
-                      className="inline-flex items-center gap-1 rounded border border-neutral-300 px-2.5 py-1 text-xs text-neutral-700 hover:border-neutral-900"
-                    >
-                      <RefreshCw className="h-3 w-3" /> Sync Redis
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteWar(ev)}
-                      disabled={busy}
-                      className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs text-red-700 hover:border-red-400"
-                    >
-                      <Trash2 className="h-3 w-3" /> Hapus
-                    </button>
-                  </div>
-                </div>
-                <div className="text-xs text-neutral-500">
-                  {formatDateTimeID(ev.start_at)} — {formatDateTimeID(ev.end_at)} • COD: {ev.allow_cod ? 'Ya' : 'Tidak'}
-                </div>
-                {ev.items.map((it) => (
-                  <div key={it.id} className="flex flex-wrap justify-between gap-2 rounded border border-neutral-200 bg-stone-50 px-3 py-2 text-xs">
-                    <span className="text-neutral-800">
-                      {it.product_variant.product.name} ({it.product_variant.name})
-                    </span>
-                    <span className="font-semibold tabular-nums text-neutral-950">
-                      {formatRupiah(it.war_price)} • Sisa {it.remaining_stock}/{it.allocated_stock}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+          </Card>
         </div>
       )}
 
       {tab === 'users' && (
-        <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white">
-          {customers.length === 0 && <p className="p-4 text-sm text-neutral-500">Belum ada customer terdaftar.</p>}
-          {customers.map((c) => (
-            <div key={c.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
-              <div>
-                <div className="font-semibold text-neutral-950">{c.name}</div>
-                <div className="text-xs text-neutral-500">
-                  {c.email} • {c.phone || '-'} • Total Order: {c.orders_count ?? 0}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleToggleCodBlock(c)}
-                      disabled={busy}
-                className={`rounded border px-3 py-1.5 text-xs font-medium ${
-                  c.is_cod_blocked
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-red-200 bg-red-50 text-red-700'
-                }`}
-              >
-                {c.is_cod_blocked ? 'Buka Blokir COD' : 'Blokir Akses COD'}
-              </button>
+        <Card>
+          <CardHeader
+            eyebrow="Pelanggan"
+            title="Customer & Akses COD"
+            description="Pantau pelanggan terdaftar dan kelola pemblokiran COD untuk indikasi order fiktif."
+          />
+          <div className="mt-5 border-t border-neutral-100">
+            <div className="hidden grid-cols-[1.4fr_1.6fr_0.7fr_auto] gap-4 px-5 py-3 sm:grid sm:px-6" aria-hidden="true">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Customer</span>
+              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Kontak</span>
+              <span className="text-right text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Order</span>
+              <span className="w-36 text-right text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Akses COD</span>
             </div>
-          ))}
-        </div>
+            <div className="divide-y divide-neutral-100">
+              {customers.length === 0 && (
+                <EmptyState
+                  icon={Users}
+                  title="Belum ada customer"
+                  description="Pelanggan yang mendaftar akan tampil di sini beserta riwayat ordernya."
+                />
+              )}
+              {customers.map((c) => (
+                <div
+                  key={c.id}
+                  className="grid items-center gap-3 px-5 py-4 transition-colors duration-150 hover:bg-stone-50/70 sm:grid-cols-[1.4fr_1.6fr_0.7fr_auto] sm:gap-4 sm:px-6"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-display text-xs font-semibold uppercase text-brass-300">
+                      {c.name.slice(0, 2)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-neutral-950">{c.name}</div>
+                      {c.is_cod_blocked && <Badge tone="danger" className="mt-1">COD Diblokir</Badge>}
+                    </div>
+                  </div>
+                  <div className="min-w-0 text-xs text-neutral-500">
+                    <div className="truncate">{c.email}</div>
+                    <div className="tabular-nums">{c.phone || '-'}</div>
+                  </div>
+                  <div className="text-sm font-semibold tabular-nums text-neutral-950 sm:text-right">{c.orders_count ?? 0}</div>
+                  <div className="sm:w-36 sm:text-right">
+                    <Button
+                      size="sm"
+                      variant={c.is_cod_blocked ? 'successSoft' : 'dangerSoft'}
+                      onClick={() => handleToggleCodBlock(c)}
+                      disabled={busy}
+                      className="w-full sm:w-auto"
+                    >
+                      <Ban className="h-3.5 w-3.5" strokeWidth={2} />
+                      {c.is_cod_blocked ? 'Buka Blokir COD' : 'Blokir Akses COD'}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
       )}
+
+      <ConfirmModal
+        open={warToDelete !== null}
+        title="Hapus event rilis?"
+        description={`Event rilis "${warToDelete?.title ?? ''}" akan dihapus permanen beserta kuota stoknya. Tindakan ini tidak bisa dibatalkan.`}
+        confirmLabel="Hapus Event"
+        busy={busy}
+        onConfirm={confirmDeleteWar}
+        onClose={() => setWarToDelete(null)}
+      />
     </div>
   );
 }
