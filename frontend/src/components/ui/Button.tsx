@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, Ref } from 'react';
 import { cn } from '@/lib/format';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerSoft' | 'successSoft';
@@ -26,11 +26,13 @@ const SIZES: Record<Size, string> = {
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
   size?: Size;
+  ref?: Ref<HTMLButtonElement>;
 }
 
-export function Button({ variant = 'primary', size = 'md', className, type = 'button', ...props }: ButtonProps) {
+export function Button({ variant = 'primary', size = 'md', className, type = 'button', ref, ...props }: ButtonProps) {
   return (
     <button
+      ref={ref}
       type={type}
       className={cn(
         'inline-flex items-center justify-center font-semibold transition-all duration-150 disabled:cursor-not-allowed disabled:active:translate-y-0',

@@ -24,6 +24,15 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError, type PaginationMeta } from '@/lib/api';
 import { cn, formatDateTimeID, formatRupiah } from '@/lib/format';
+import {
+  buildProductPayload,
+  emptyProductForm,
+  emptyVariant,
+  slugifyCategoryName,
+  validateImageFile,
+  validateProductForm,
+  type VariantForm,
+} from '@/lib/productForm';
 import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
 import {
@@ -114,36 +123,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  type VariantForm = {
-    id?: number;
-    sku: string;
-    name: string;
-    price: number;
-    weight_gram: number;
-    stock_regular: number;
-    is_active: boolean;
-  };
-
-  const emptyVariant = (): VariantForm => ({
-    sku: '',
-    name: 'Default',
-    price: 250000,
-    weight_gram: 500,
-    stock_regular: 20,
-    is_active: true,
-  });
-
-  const emptyProductForm = () => ({
-    name: '',
-    description: '',
-    category_id: null as number | null,
-    // Galeri gambar (URL). Gambar pertama adalah gambar utama dan
-    // dikirim juga sebagai thumbnail_url untuk kartu katalog.
-    images: [] as string[],
-    is_active: true,
-    variants: [emptyVariant()],
-  });
-
   const [productForm, setProductForm] = useState(emptyProductForm);
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
   // Upload gambar produk: URL manual tetap bisa ditambahkan sebagai alternatif.
@@ -151,36 +130,45 @@ export default function AdminDashboardPage() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
-  const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-  const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
   const handleImageFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setError(null);
     setUploadingImage(true);
+    // Satu file gagal tidak boleh menghentikan file berikutnya, dan
+    // gambar yang sudah terunggah tetap tinggal di galeri. Semua
+    // kegagalan dikumpulkan lalu dilaporkan sekali di akhir.
+    const failures: string[] = [];
     try {
       for (const file of Array.from(files)) {
-        if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-          setError(`"${file.name}" bukan gambar JPG/PNG/WebP yang didukung.`);
+        const fileError = validateImageFile(file);
+        if (fileError) {
+          failures.push(fileError);
           continue;
         }
-        if (file.size > MAX_IMAGE_BYTES) {
-          setError(`"${file.name}" melebihi batas 2 MB.`);
-          continue;
+        try {
+          const formData = new FormData();
+          formData.append('image', file);
+          const res = await apiFetch<{ url: string }>('/admin/products/upload-image', {
+            method: 'POST',
+            body: formData,
+          });
+          setProductForm((prev) => ({ ...prev, images: [...prev.images, res.data.url] }));
+        } catch (err) {
+          failures.push(
+            `"${file.name}": ${err instanceof ApiError ? err.message : 'gagal diunggah.'}`,
+          );
         }
-        const formData = new FormData();
-        formData.append('image', file);
-        const res = await apiFetch<{ url: string }>('/admin/products/upload-image', {
-          method: 'POST',
-          body: formData,
-        });
-        setProductForm((prev) => ({ ...prev, images: [...prev.images, res.data.url] }));
       }
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal mengunggah gambar produk.');
     } finally {
       setUploadingImage(false);
       if (imageInputRef.current) imageInputRef.current.value = '';
+    }
+    if (failures.length > 0) {
+      setError(
+        failures.length === 1
+          ? failures[0]
+          : `${failures.length} gambar gagal diunggah: ${failures.join(' ')}`,
+      );
     }
   };
 
@@ -203,15 +191,6 @@ export default function AdminDashboardPage() {
   const [categorySlugTouched, setCategorySlugTouched] = useState(false);
   const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
   const [categoryToDelete, setCategoryToDelete] = useState<Category | null>(null);
-
-  // Pratinjau slug otomatis, meniru Str::slug di backend.
-  const slugify = (value: string) =>
-    value
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
 
   type WarItemForm = {
     id?: number;
@@ -265,12 +244,18 @@ export default function AdminDashboardPage() {
     );
   }, []);
 
+  // Nomor urut permintaan daftar produk: respons lama yang tiba
+  // belakangan (ganti halaman cepat-cepat) tidak boleh menimpa yang baru.
+  const productsRequestRef = useRef(0);
+
   const loadProducts = useCallback(async (page: number, perPage: number, search: string) => {
+    const requestId = ++productsRequestRef.current;
     setProductsLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
       if (search) params.set('search', search);
       const res = await apiFetch<{ data: Product[] }>(`/admin/products?${params.toString()}`);
+      if (productsRequestRef.current !== requestId) return;
       const items = res.data.data || [];
       const meta = res.meta.pagination ?? null;
 
@@ -286,9 +271,10 @@ export default function AdminDashboardPage() {
       setProductMeta(meta);
       if (!search && meta) setProductTotalAll(meta.total);
     } catch (err) {
+      if (productsRequestRef.current !== requestId) return;
       setError(err instanceof ApiError ? err.message : 'Gagal memuat daftar produk.');
     } finally {
-      setProductsLoading(false);
+      if (productsRequestRef.current === requestId) setProductsLoading(false);
     }
   }, []);
 
@@ -299,7 +285,11 @@ export default function AdminDashboardPage() {
     setCategories(res.data || []);
   }, []);
 
+  // Penjaga urutan yang sama untuk pemuatan panel (pesanan/rilis/customer).
+  const loadAllRequestRef = useRef(0);
+
   const loadAll = useCallback(async () => {
+    const requestId = ++loadAllRequestRef.current;
     try {
       const orderParams = new URLSearchParams({
         page: String(orderPage),
@@ -313,13 +303,23 @@ export default function AdminDashboardPage() {
         apiFetch<{ data: User[] }>(`/admin/users?page=${customerPage}&per_page=${customerPerPage}`),
         loadProductOptions(),
       ]);
+      if (loadAllRequestRef.current !== requestId) return;
+      // Halaman rilis bisa menjadi kosong setelah event terakhir di
+      // halaman itu dihapus; mundur satu halaman seperti daftar produk.
+      const warItems = warRes.data.data || [];
+      const warMetaRes = warRes.meta.pagination ?? null;
+      if (warItems.length === 0 && warMetaRes && warMetaRes.total > 0 && warPage > 1) {
+        setWarPage(warPage - 1);
+        return;
+      }
       setOrders(ordRes.data.data || []);
       setOrderMeta(ordRes.meta.pagination ?? null);
-      setWarEvents(warRes.data.data || []);
-      setWarMeta(warRes.meta.pagination ?? null);
+      setWarEvents(warItems);
+      setWarMeta(warMetaRes);
       setCustomers(usrRes.data.data || []);
       setCustomerMeta(usrRes.meta.pagination ?? null);
     } catch (err) {
+      if (loadAllRequestRef.current !== requestId) return;
       setError(err instanceof ApiError ? err.message : 'Gagal memuat panel admin.');
     }
   }, [statusFilter, orderPage, orderPerPage, warPage, warPerPage, customerPage, customerPerPage, loadProductOptions, loadCategories]);
@@ -389,32 +389,9 @@ export default function AdminDashboardPage() {
     }
     });
 
-  // Validasi klien seperlunya agar error yang jelas tidak perlu menunggu 422 dari server.
-  // SKU disimpan backend dalam huruf besar, jadi duplikat dicek tanpa peduli kapitalisasi.
-  const validateProductForm = (): string | null => {
-    if (!productForm.name.trim()) return 'Nama produk wajib diisi.';
-    if (!productForm.category_id) return 'Kategori produk wajib dipilih.';
-    if (productForm.description.trim().length < 10) return 'Deskripsi produk wajib diisi (minimal 10 karakter).';
-    if (productForm.images.length === 0) return 'Produk wajib punya minimal satu gambar.';
-    if (productForm.variants.length === 0) return 'Produk harus punya minimal satu varian.';
-    const seenSku = new Set<string>();
-    for (const [i, v] of productForm.variants.entries()) {
-      const label = `Varian ${i + 1}`;
-      if (!v.sku.trim()) return `${label}: SKU wajib diisi.`;
-      const sku = v.sku.trim().toUpperCase();
-      if (seenSku.has(sku)) return `${label}: SKU "${sku}" dipakai dua kali dalam form ini.`;
-      seenSku.add(sku);
-      if (!v.name.trim()) return `${label}: nama varian wajib diisi.`;
-      if (!Number.isFinite(v.price) || v.price < 1000) return `${label}: harga minimal Rp1.000.`;
-      if (!Number.isFinite(v.weight_gram) || v.weight_gram < 1) return `${label}: berat minimal 1 gram.`;
-      if (!Number.isFinite(v.stock_regular) || v.stock_regular < 0) return `${label}: stok tidak boleh negatif.`;
-    }
-    return null;
-  };
-
   const handleSubmitProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    const validationError = validateProductForm();
+    const validationError = validateProductForm(productForm, editingProductId !== null);
     if (validationError) {
       setError(validationError);
       return undefined;
@@ -423,23 +400,7 @@ export default function AdminDashboardPage() {
     setError(null);
     setFeedback(null);
     try {
-      const payload = {
-        category_id: productForm.category_id,
-        name: productForm.name.trim(),
-        description: productForm.description.trim(),
-        images: productForm.images,
-        thumbnail_url: productForm.images[0] ?? null,
-        is_active: productForm.is_active,
-        variants: productForm.variants.map((v) => ({
-          ...(v.id ? { id: v.id } : {}),
-          sku: v.sku.trim(),
-          name: v.name.trim(),
-          price: Number(v.price),
-          weight_gram: Number(v.weight_gram),
-          stock_regular: Number(v.stock_regular),
-          is_active: v.is_active,
-        })),
-      };
+      const payload = buildProductPayload(productForm, editingProductId !== null);
 
       if (editingProductId) {
         await apiFetch(`/admin/products/${editingProductId}`, {
@@ -1278,12 +1239,12 @@ export default function AdminDashboardPage() {
                 hint={
                   categorySlugTouched
                     ? 'Slug dipakai di URL katalog. Huruf kecil, angka, dan tanda hubung.'
-                    : `Kosongkan untuk dibuat otomatis dari nama${categoryForm.name.trim() ? `: "${slugify(categoryForm.name)}"` : ''}.`
+                    : `Kosongkan untuk dibuat otomatis dari nama${categoryForm.name.trim() ? `: "${slugifyCategoryName(categoryForm.name)}"` : ''}.`
                 }
               >
                 <Input
-                  placeholder={slugify(categoryForm.name) || 'sepatu-lari'}
-                  value={categorySlugTouched ? categoryForm.slug : slugify(categoryForm.name)}
+                  placeholder={slugifyCategoryName(categoryForm.name) || 'sepatu-lari'}
+                  value={categorySlugTouched ? categoryForm.slug : slugifyCategoryName(categoryForm.name)}
                   onChange={(e) => {
                     setCategorySlugTouched(true);
                     setCategoryForm({ ...categoryForm, slug: e.target.value });

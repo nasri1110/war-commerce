@@ -129,6 +129,9 @@ export default function CheckoutPage() {
   };
 
   const handleCheckout = async () => {
+    // Klik ganda / Enter beruntun tidak boleh mengirim checkout dua kali;
+    // kunci idempotensi adalah lapis kedua, ini lapis pertamanya.
+    if (submitting) return;
     if (!selectedAddressId || !selectedCourier) {
       setError('Pilih alamat dan layanan pengiriman terlebih dahulu.');
       return;

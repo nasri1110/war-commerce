@@ -66,7 +66,12 @@ export default function OwnerDashboardPage() {
     }
   };
 
+  // Respons lama (ganti halaman audit cepat-cepat) tidak boleh
+  // menimpa data yang lebih baru.
+  const loadRequestRef = useRef(0);
+
   const loadOwnerData = useCallback(async () => {
+    const requestId = ++loadRequestRef.current;
     try {
       const [anaRes, admRes, logRes, setRes] = await Promise.all([
         apiFetch<OwnerAnalytics>('/owner/analytics'),
@@ -74,12 +79,14 @@ export default function OwnerDashboardPage() {
         apiFetch<{ data: AuditLogRecord[] }>(`/owner/audit-logs?page=${auditPage}&per_page=${auditPerPage}`),
         apiFetch<StoreSettings>('/owner/settings'),
       ]);
+      if (loadRequestRef.current !== requestId) return;
       setAnalytics(anaRes.data);
       setAdmins(admRes.data);
       setLogs(logRes.data.data || []);
       setAuditMeta(logRes.meta.pagination ?? null);
       setSettings(setRes.data);
     } catch (err) {
+      if (loadRequestRef.current !== requestId) return;
       setError(err instanceof ApiError ? err.message : 'Gagal memuat dashboard Owner.');
     }
   }, [auditPage, auditPerPage]);

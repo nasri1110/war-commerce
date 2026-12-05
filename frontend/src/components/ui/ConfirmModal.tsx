@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { Button } from './Button';
 
@@ -26,6 +26,8 @@ export function ConfirmModal({
   onConfirm,
   onClose,
 }: ConfirmModalProps) {
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => {
@@ -33,9 +35,15 @@ export function ConfirmModal({
     };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
+    // Pindahkan fokus ke modal (tombol Batal adalah pilihan aman) dan
+    // kembalikan ke elemen pemicu saat modal ditutup, agar pengguna
+    // keyboard tidak kehilangan posisi.
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    cancelButtonRef.current?.focus();
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
+      previouslyFocused?.focus?.();
     };
   }, [open, busy, onClose]);
 
@@ -61,7 +69,7 @@ export function ConfirmModal({
         <h2 className="mt-4 font-display text-lg font-semibold tracking-tight text-neutral-950">{title}</h2>
         <p className="mt-1.5 text-sm leading-relaxed text-neutral-500">{description}</p>
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
+          <Button ref={cancelButtonRef} variant="secondary" onClick={onClose} disabled={busy}>
             {cancelLabel}
           </Button>
           <Button variant="danger" onClick={onConfirm} disabled={busy}>
