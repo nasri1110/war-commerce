@@ -2,9 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, Truck } from 'lucide-react';
+import { Banknote, Check, CreditCard, Landmark, MapPin, Plus, QrCode, ShieldCheck, Truck } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
+import { captchaErrorMessage, turnstileSiteKey } from '@/lib/turnstile';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/TurnstileWidget';
+import { PhoneVerification } from '@/components/PhoneVerification';
 import { useAuth } from '@/context/AuthContext';
 import type { Order, PaymentMethod, ShippingOption, UserAddress } from '@/types/api';
 
@@ -34,9 +37,27 @@ export default function CheckoutPage() {
   const [savingAddress, setSavingAddress] = useState(false);
   const [shippingLoading, setShippingLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Gerbang verifikasi nomor HP untuk item war: muncul inline hanya bila
+  // backend menolak checkout dengan PHONE_NOT_VERIFIED (setting toko aktif
+  // dan nomor HP user belum terverifikasi). 'verified' = langkah selesai,
+  // user menekan tombol checkout lagi untuk melanjutkan.
+  const [phoneGate, setPhoneGate] = useState<'hidden' | 'required' | 'verified'>('hidden');
   // Satu kunci idempotensi per sesi checkout: percobaan ulang setelah kegagalan
   // jaringan memakai kunci yang sama sehingga server tidak membuat order dobel.
   const idempotencyKeyRef = useRef<string | null>(null);
+
+  // Anti-bot Turnstile: hanya aktif bila NEXT_PUBLIC_TURNSTILE_SITE_KEY
+  // diatur. Token sekali pakai — setelah terkirim ke server (sukses/gagal)
+  // widget di-reset agar percobaan berikutnya memakai token baru.
+  const siteKey = turnstileSiteKey();
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileWidgetError, setTurnstileWidgetError] = useState(false);
+  const turnstileRef = useRef<TurnstileWidgetHandle | null>(null);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken(null);
+    turnstileRef.current?.reset();
+  }, []);
 
   const [newAddress, setNewAddress] = useState({
     label: 'Rumah',
@@ -136,6 +157,14 @@ export default function CheckoutPage() {
       setError('Pilih alamat dan layanan pengiriman terlebih dahulu.');
       return;
     }
+    if (siteKey && !turnstileToken) {
+      setError(
+        turnstileWidgetError
+          ? 'Verifikasi keamanan gagal dimuat. Muat ulang halaman lalu coba lagi.'
+          : 'Selesaikan verifikasi keamanan terlebih dahulu.',
+      );
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -159,12 +188,24 @@ export default function CheckoutPage() {
           courier_code: selectedCourier.courier_code,
           courier_service: selectedCourier.courier_service,
           notes: notes || null,
+          ...(siteKey ? { turnstile_token: turnstileToken } : {}),
         }),
       });
       await refreshCart();
       router.push(`/orders/${res.data.order_number}`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Checkout gagal diproses.');
+      // Token Turnstile sudah terpakai di server (sekali pakai) — minta
+      // token baru untuk percobaan berikutnya apa pun penyebab gagalnya.
+      if (siteKey) resetTurnstile();
+      if (err instanceof ApiError && err.errorCode === 'PHONE_NOT_VERIFIED') {
+        // Bukan error mentah: tampilkan langkah verifikasi nomor HP inline.
+        setError(null);
+        setPhoneGate('required');
+      } else if (err instanceof ApiError) {
+        setError(captchaErrorMessage(err.errorCode) ?? err.message);
+      } else {
+        setError('Checkout gagal diproses.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -239,6 +280,29 @@ export default function CheckoutPage() {
           Anda belum perlu membayar sekarang — instruksi pembayaran (QRIS/VA) dan batas waktu bayar baru muncul
           setelah admin menyetujui pesanan Anda.
         </div>
+      )}
+
+      {phoneGate !== 'hidden' && cart.has_war_items && (
+        <section className="rounded-md border border-amber-300 bg-amber-50 p-5 space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+            <ShieldCheck className="h-4 w-4" /> Verifikasi Nomor HP Diperlukan
+          </h2>
+          <p className="text-sm text-amber-900">
+            Rilis terbatas ini mewajibkan nomor HP terverifikasi sebelum checkout. Selesaikan verifikasi di bawah ini,
+            lalu lanjutkan checkout Anda — isi tas dan pilihan Anda tidak berubah.
+          </p>
+          <div className="rounded border border-amber-200 bg-white p-4">
+            <PhoneVerification
+              phone={user?.phone ?? null}
+              onVerified={() => setPhoneGate('verified')}
+            />
+          </div>
+          {phoneGate === 'verified' && (
+            <p className="text-sm font-medium text-amber-900">
+              Nomor HP terverifikasi. Tekan tombol {isApprovalCheckout ? 'Masuk Antrean Persetujuan' : 'Buat Pesanan'} untuk melanjutkan checkout.
+            </p>
+          )}
+        </section>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -522,6 +586,27 @@ export default function CheckoutPage() {
               <span className="text-neutral-950">{formatRupiah(grandTotal)}</span>
             </div>
           </div>
+
+          {siteKey && (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-neutral-600">Verifikasi keamanan</p>
+              <TurnstileWidget
+                ref={turnstileRef}
+                siteKey={siteKey}
+                onTokenChange={(token) => {
+                  setTurnstileToken(token);
+                  if (token) setTurnstileWidgetError(false);
+                }}
+                onError={() => setTurnstileWidgetError(true)}
+              />
+              {turnstileWidgetError && (
+                <p className="text-xs text-red-700">
+                  Verifikasi keamanan gagal dimuat. Periksa koneksi atau nonaktifkan pemblokir iklan, lalu muat
+                  ulang halaman.
+                </p>
+              )}
+            </div>
+          )}
 
           <button
             type="button"

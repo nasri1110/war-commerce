@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\PaymentMethod;
 use App\Http\Controllers\Controller;
 use App\Services\CheckoutService;
+use App\Services\TurnstileService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,10 @@ class CheckoutController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(private readonly CheckoutService $checkoutService) {}
+    public function __construct(
+        private readonly CheckoutService $checkoutService,
+        private readonly TurnstileService $turnstileService,
+    ) {}
 
     public function store(Request $request): JsonResponse
     {
@@ -27,7 +31,28 @@ class CheckoutController extends Controller
             'notes' => ['nullable', 'string', 'max:300'],
             'cart_item_ids' => ['nullable', 'array'],
             'cart_item_ids.*' => ['integer'],
+            'turnstile_token' => ['nullable', 'string', 'max:2048'],
         ]);
+
+        // Anti-bot: token Turnstile diverifikasi sebelum order dibuat.
+        // Secret kosong = nonaktif (dev); token tidak valid = 422
+        // CAPTCHA_FAILED; API Cloudflare gangguan = 503 CAPTCHA_UNAVAILABLE.
+        $turnstile = $this->turnstileService->verify($validated['turnstile_token'] ?? null, $request->ip());
+        if ($turnstile['status'] === TurnstileService::STATUS_REJECTED) {
+            return $this->error(
+                'Verifikasi keamanan gagal. Selesaikan verifikasi lalu coba lagi.',
+                'CAPTCHA_FAILED',
+                422,
+                ['turnstile_token' => $turnstile['error_codes']],
+            );
+        }
+        if ($turnstile['status'] === TurnstileService::STATUS_UNAVAILABLE) {
+            return $this->error(
+                'Verifikasi keamanan sedang tidak tersedia. Coba lagi beberapa saat.',
+                'CAPTCHA_UNAVAILABLE',
+                503,
+            );
+        }
 
         $order = $this->checkoutService->checkout(
             user: $request->user(),

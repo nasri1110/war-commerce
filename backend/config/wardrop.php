@@ -27,7 +27,31 @@ return [
         'max_attempts' => (int) env('OTP_MAX_ATTEMPTS', 5),
     ],
 
+    // Pengirim OTP verifikasi nomor HP. Driver 'log' (default dev) hanya
+    // menulis kode ke log aplikasi; driver 'http' POST ke gateway SMS/WA
+    // generik. Token gateway hanya lewat env server, jangan commit.
+    'phone_otp' => [
+        'driver' => env('PHONE_OTP_DRIVER', 'log'), // 'log' | 'http'
+        'http_url' => env('PHONE_OTP_HTTP_URL', ''),
+        'http_token' => env('PHONE_OTP_HTTP_TOKEN', ''),
+        'http_timeout_seconds' => (int) env('PHONE_OTP_HTTP_TIMEOUT_SECONDS', 10),
+    ],
+
     'supported_va_banks' => ['bca', 'bni', 'bri', 'mandiri', 'permata'],
+
+    // Anti-bot Cloudflare Turnstile pada checkout war. Secret kosong =
+    // fitur nonaktif (mode dev, checkout berjalan normal). Secret terisi =
+    // token Turnstile wajib valid; API siteverify tidak terjangkau =
+    // checkout ditolak 503 CAPTCHA_UNAVAILABLE (fail-closed).
+    'turnstile' => [
+        'secret_key' => env('TURNSTILE_SECRET_KEY', ''),
+        'siteverify_url' => env('TURNSTILE_SITEVERIFY_URL', 'https://challenges.cloudflare.com/turnstile/v0/siteverify'),
+        'timeout_seconds' => (int) env('TURNSTILE_TIMEOUT_SECONDS', 5),
+    ],
+
+    // Rate limit checkout lapis per-IP (di samping 20/menit per user).
+    // 0 = lapis IP dimatikan (mis. untuk load test dari satu IP).
+    'checkout_ip_per_minute' => (int) env('WARDROP_CHECKOUT_IP_PER_MINUTE', 60),
 
     // Mode rilis "Persetujuan Admin" (checkout_mode = approval):
     // - Batas jumlah order pending_approval per item war agar antrean tidak
