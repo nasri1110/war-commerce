@@ -3,18 +3,22 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\AuditLogService;
 use App\Services\OrderExpirationService;
+use App\Services\OrderExportService;
 use App\Services\OrderNotificationService;
 use App\Services\RefundService;
+use App\Services\ShippingLabelService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OrderController extends Controller
 {
@@ -25,31 +29,90 @@ class OrderController extends Controller
         private readonly AuditLogService $audit,
         private readonly OrderNotificationService $notifications,
         private readonly RefundService $refundService,
+        private readonly ShippingLabelService $shippingLabels,
+        private readonly OrderExportService $exporter,
     ) {}
 
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+            'status' => ['sometimes', 'nullable', Rule::enum(OrderStatus::class)],
+            'statuses' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'payment_method' => ['sometimes', 'nullable', Rule::enum(PaymentMethod::class)],
+            'war_event_id' => ['sometimes', 'nullable', 'integer'],
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'date_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
         ]);
+
+        $filters = $this->exporter->normalizeFilters($validated);
 
         $query = Order::query()
             ->with(['user:id,name,email,phone', 'items', 'payment', 'warEvent:id,title'])
             ->latest('id');
 
-        if ($status = $request->query('status')) {
-            $query->where('status', $status);
-        }
-
-        if ($method = $request->query('payment_method')) {
-            $query->where('payment_method', $method);
-        }
-
-        if ($warEventId = $request->query('war_event_id')) {
-            $query->where('war_event_id', (int) $warEventId);
-        }
+        $this->exporter->applyFilters($query, $filters);
 
         return $this->paginated($query->paginate($validated['per_page'] ?? 15));
+    }
+
+    /**
+     * Export pesanan ke CSV (streaming). Filter sama seperti daftar
+     * pesanan admin ditambah rentang tanggal date_from/date_to
+     * (maksimal 1 tahun). Setiap export tercatat di audit log.
+     */
+    public function export(Request $request): StreamedResponse
+    {
+        $validated = $request->validate([
+            'status' => ['sometimes', 'nullable', Rule::enum(OrderStatus::class)],
+            'statuses' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'payment_method' => ['sometimes', 'nullable', Rule::enum(PaymentMethod::class)],
+            'war_event_id' => ['sometimes', 'nullable', 'integer'],
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'date_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $filters = $this->exporter->normalizeFilters($validated);
+        $query = $this->exporter->buildQuery($filters);
+
+        $rowCount = (clone $query)->count();
+
+        $filename = 'pesanan-'.(
+            $filters['date_from'] !== null && $filters['date_to'] !== null
+                ? $filters['date_from']->format('Y-m-d').'_sampai_'.$filters['date_to']->format('Y-m-d')
+                : now()->format('Ymd-His')
+        ).'.csv';
+
+        $this->audit->record(
+            $request->user(),
+            'order.exported',
+            Order::class,
+            null,
+            null,
+            [
+                'filename' => $filename,
+                'rows' => $rowCount,
+                'filters' => [
+                    'status' => $filters['status'],
+                    'statuses' => $filters['statuses'],
+                    'payment_method' => $filters['payment_method'],
+                    'war_event_id' => $filters['war_event_id'],
+                    'search' => $filters['search'],
+                    'date_from' => $filters['date_from']?->format('Y-m-d'),
+                    'date_to' => $filters['date_to']?->format('Y-m-d'),
+                ],
+            ],
+        );
+
+        return response()->streamDownload(function () use ($query): void {
+            $output = fopen('php://output', 'w');
+            $this->exporter->streamCsv($query, $output);
+            fclose($output);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     public function updateStatus(Request $request, int $id): JsonResponse
@@ -184,5 +247,37 @@ class OrderController extends Controller
         $this->notifications->notifyBuyerShipped($order);
 
         return $this->success($order->fresh(['items', 'payment']), 'Nomor resi disimpan & pesanan ditandai dikirim.');
+    }
+
+    /**
+     * Data label kirim / invoice ringkas satu pesanan untuk dicetak
+     * admin. Hanya pesanan paid/processing/shipped/completed yang
+     * memenuhi syarat (lihat ShippingLabelService); endpoint ini berada
+     * di grup role admin/owner sehingga pembeli tidak dapat mengambil
+     * label pesanan siapa pun lewat jalur ini.
+     */
+    public function shippingLabel(int $id): JsonResponse
+    {
+        $order = Order::query()->findOrFail($id);
+
+        return $this->success($this->shippingLabels->buildLabel($order), 'Data label kirim berhasil dimuat.');
+    }
+
+    /**
+     * Batch label kirim (maks. 50 pesanan): yang memenuhi syarat
+     * dikembalikan sebagai label, sisanya dilaporkan per id di
+     * `rejected` agar admin tahu persis mana yang tidak tercetak.
+     */
+    public function shippingLabels(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'order_ids' => ['required', 'array', 'min:1', 'max:50'],
+            'order_ids.*' => ['required', 'integer', 'min:1'],
+        ]);
+
+        // Dedupe sambil mempertahankan urutan pilihan admin.
+        $orderIds = array_values(array_unique(array_map('intval', $validated['order_ids'])));
+
+        return $this->success($this->shippingLabels->buildLabels($orderIds), 'Data label kirim berhasil dimuat.');
     }
 }

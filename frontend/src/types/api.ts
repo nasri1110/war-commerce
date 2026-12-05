@@ -93,6 +93,24 @@ export interface ProductVariant {
   is_active: boolean;
 }
 
+/**
+ * Satu varian pada daftar stok menipis dari
+ * GET /admin/products/low-stock (admin/owner). Ambangnya dikirim
+ * terpisah di `meta.low_stock_threshold`.
+ */
+export interface LowStockVariant {
+  id: number;
+  sku: string;
+  name: string;
+  stock_regular: number;
+  product: {
+    id: number;
+    name: string;
+    slug: string;
+    thumbnail_url: string | null;
+  } | null;
+}
+
 export interface ProductImage {
   id: number;
   product_id?: number;
@@ -327,6 +345,10 @@ export interface Order {
 }
 
 export interface StoreSettings {
+  /** Nama toko sebagai pengirim pada label kirim. */
+  store_name: string;
+  /** Alamat toko sebagai pengirim pada label kirim. */
+  store_address: string;
   payment_timeout_minutes: number;
   cod_enabled_global: boolean;
   cod_allowed_during_war: boolean;
@@ -335,6 +357,8 @@ export interface StoreSettings {
   service_fee_qris_percent: number;
   service_fee_va_flat: number;
   default_shipping_flat_rate: number;
+  /** Ambang peringatan stok menipis per varian; 0 = nonaktif. */
+  low_stock_threshold: number;
 }
 
 export interface OwnerAnalytics {
@@ -448,4 +472,81 @@ export interface CouponPreview {
   subtotal: number;
   new_subtotal: number;
   message: string;
+}
+
+/** Satu baris isi paket pada label kirim. */
+export interface ShippingLabelItem {
+  product_name: string;
+  variant_name: string;
+  sku: string | null;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+  /** Berat per unit (gram) dari varian produk. */
+  weight_gram: number;
+  total_weight_gram: number;
+}
+
+/**
+ * Data label kirim / invoice ringkas dari
+ * GET /admin/orders/{id}/shipping-label (admin/owner).
+ */
+export interface ShippingLabel {
+  order_id: number;
+  order_number: string;
+  order_date: string | null;
+  status: OrderStatus;
+  sender: {
+    name: string;
+    address: string;
+  };
+  recipient: {
+    name: string;
+    phone: string;
+    full_address: string;
+    district: string;
+    city: string;
+    province: string;
+    postal_code: string;
+    /** Alamat lengkap satu baris siap tampil di label. */
+    address_line: string;
+  };
+  courier: {
+    code: string;
+    service: string;
+    label: string;
+  };
+  tracking_number: string | null;
+  total_weight_gram: number;
+  /** Berat tertagih kurir (kg, pembulatan ke atas, min. 1). */
+  billable_weight_kg: number;
+  item_count: number;
+  items: ShippingLabelItem[];
+  payment: {
+    method: PaymentMethod;
+    method_label: string;
+    is_cod: boolean;
+    /** Nominal yang ditagih kurir saat COD; null untuk non-COD. */
+    cod_amount_due: number | null;
+  };
+  totals: {
+    subtotal: number;
+    discount_amount: number;
+    coupon_code: string | null;
+    shipping_cost: number;
+    service_fee: number;
+    store_credit_used: number;
+    total_amount: number;
+  };
+  notes: string | null;
+}
+
+/** Respons POST /admin/orders/shipping-labels (batch). */
+export interface ShippingLabelBatch {
+  labels: ShippingLabel[];
+  rejected: Array<{
+    order_id: number;
+    error_code: string;
+    message: string;
+  }>;
 }

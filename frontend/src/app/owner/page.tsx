@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Download,
   Percent,
   ReceiptText,
   ScrollText,
@@ -13,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiFetch, ApiError, type PaginationMeta } from '@/lib/api';
+import { downloadOrdersCsv, SALES_STATUSES } from '@/lib/exportCsv';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -49,6 +51,16 @@ export default function OwnerDashboardPage() {
   const [auditMeta, setAuditMeta] = useState<PaginationMeta | null>(null);
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const [newAdmin, setNewAdmin] = useState({ name: '', email: '', phone: '', password: '' });
+  // Rentang tanggal export penjualan (default: bulan berjalan).
+  const [salesDateFrom, setSalesDateFrom] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [salesDateTo, setSalesDateTo] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [exportingSales, setExportingSales] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Penjaga double-submit untuk mutasi (buat admin, toggle aktif, simpan pengaturan).
@@ -149,6 +161,27 @@ export default function OwnerDashboardPage() {
     });
   };
 
+  // Export penjualan = order lunas (paid/processing/shipped/completed),
+  // definisi yang sama dengan omzet terkonfirmasi di analitik.
+  const handleExportSales = async () => {
+    if (exportingSales) return;
+    setError(null);
+    setFeedback(null);
+    setExportingSales(true);
+    try {
+      const filename = await downloadOrdersCsv({
+        statuses: SALES_STATUSES,
+        date_from: salesDateFrom || undefined,
+        date_to: salesDateTo || undefined,
+      });
+      setFeedback(`CSV penjualan berhasil diunduh (${filename}).`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal mengunduh CSV penjualan.');
+    } finally {
+      setExportingSales(false);
+    }
+  };
+
   if (isLoading || !user) return <DashboardSkeleton stats />;
 
   const maxPaymentAmount = analytics
@@ -211,6 +244,36 @@ export default function OwnerDashboardPage() {
               sublabel="Akun pembeli terverifikasi di WarDrop"
             />
           </div>
+
+          <Card>
+            <CardHeader
+              eyebrow="Laporan"
+              title="Export Penjualan"
+              description="Unduh CSV order lunas (paid, processing, shipped, completed) untuk pembukuan."
+            />
+            <div className="flex flex-wrap items-end gap-3 px-5 pb-6 pt-5 sm:px-6">
+              <Field label="Dari Tanggal">
+                <Input
+                  type="date"
+                  value={salesDateFrom}
+                  onChange={(e) => setSalesDateFrom(e.target.value)}
+                  className="w-44"
+                />
+              </Field>
+              <Field label="Sampai Tanggal">
+                <Input
+                  type="date"
+                  value={salesDateTo}
+                  onChange={(e) => setSalesDateTo(e.target.value)}
+                  className="w-44"
+                />
+              </Field>
+              <Button onClick={handleExportSales} disabled={exportingSales}>
+                <Download className="h-4 w-4" strokeWidth={2} />
+                {exportingSales ? 'Mengunduh...' : 'Export Penjualan (CSV)'}
+              </Button>
+            </div>
+          </Card>
 
           <div className="grid items-start gap-6 md:grid-cols-2">
             <Card>
@@ -434,6 +497,22 @@ export default function OwnerDashboardPage() {
           />
           <form onSubmit={handleSaveSettings} className="space-y-5 px-5 pb-6 pt-5 sm:px-6">
             <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Nama Toko (Pengirim Label)" hint="Tampil sebagai pengirim pada label kirim.">
+                <Input
+                  value={settings.store_name ?? ''}
+                  onChange={(e) => setSettings({ ...settings, store_name: e.target.value })}
+                  placeholder="Mis. WarDrop Official"
+                />
+              </Field>
+              <Field label="Alamat Toko (Pengirim Label)" hint="Alamat pengirim pada label kirim.">
+                <Input
+                  value={settings.store_address ?? ''}
+                  onChange={(e) => setSettings({ ...settings, store_address: e.target.value })}
+                  placeholder="Mis. Jl. Merdeka No. 10, Bandung"
+                />
+              </Field>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Batas Waktu Bayar QRIS/VA (Menit)" hint="Order kedaluwarsa otomatis setelah batas ini.">
                 <Input
                   type="number"
@@ -463,6 +542,16 @@ export default function OwnerDashboardPage() {
                   type="number"
                   value={settings.default_shipping_flat_rate}
                   onChange={(e) => setSettings({ ...settings, default_shipping_flat_rate: Number(e.target.value) })}
+                  className="tabular-nums"
+                />
+              </Field>
+              <Field label="Ambang Peringatan Stok Menipis" hint="Varian dengan stok segini atau kurang memicu peringatan ke admin & owner. Isi 0 untuk menonaktifkan.">
+                <Input
+                  type="number"
+                  min={0}
+                  max={1000}
+                  value={settings.low_stock_threshold ?? 5}
+                  onChange={(e) => setSettings({ ...settings, low_stock_threshold: Number(e.target.value) })}
                   className="tabular-nums"
                 />
               </Field>

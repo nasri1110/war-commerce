@@ -7,11 +7,13 @@ import {
   Ban,
   CalendarClock,
   CheckCheck,
+  Download,
   Hourglass,
   ImagePlus,
   Package,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -20,6 +22,7 @@ import {
   Tags,
   TicketPercent,
   Trash2,
+  TriangleAlert,
   Truck,
   Undo2,
   UserCheck,
@@ -29,6 +32,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiFetch, ApiError, type PaginationMeta } from '@/lib/api';
+import { downloadOrdersCsv } from '@/lib/exportCsv';
 import { cn, formatDateTimeID, formatRupiah } from '@/lib/format';
 import {
   buildProductPayload,
@@ -49,6 +53,7 @@ import {
   needsRefundChoice,
   refundMethodLabel,
 } from '@/lib/refund';
+import { canPrintShippingLabel } from '@/lib/shippingLabel';
 import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
 import { RefundBadge } from '@/components/RefundBadge';
@@ -72,7 +77,7 @@ import {
   Textarea,
   Toast,
 } from '@/components/ui';
-import type { Category, Coupon, Order, Product, User, WarEvent } from '@/types/api';
+import type { Category, Coupon, LowStockVariant, Order, Product, User, WarEvent } from '@/types/api';
 
 type Tab = 'orders' | 'products' | 'categories' | 'war' | 'users' | 'reviews' | 'coupons';
 
@@ -116,6 +121,12 @@ export default function AdminDashboardPage() {
   const [productSearchInput, setProductSearchInput] = useState('');
   const [productSearch, setProductSearch] = useState('');
   const [productsLoading, setProductsLoading] = useState(false);
+  // Peringatan stok menipis: daftar varian dari endpoint low-stock
+  // beserta ambangnya (untuk badge pada daftar produk). Threshold null
+  // berarti belum/gagal dimuat: badge dan section disembunyikan.
+  const [lowStockItems, setLowStockItems] = useState<LowStockVariant[]>([]);
+  const [lowStockThreshold, setLowStockThreshold] = useState<number | null>(null);
+  const [lowStockTotal, setLowStockTotal] = useState(0);
   // Pagination daftar lain (pesanan, customer, event rilis).
   const [orderPage, setOrderPage] = useState(1);
   const [orderPerPage, setOrderPerPage] = useState(15);
@@ -127,7 +138,15 @@ export default function AdminDashboardPage() {
   const [warPerPage, setWarPerPage] = useState(15);
   const [warMeta, setWarMeta] = useState<PaginationMeta | null>(null);
   const [resiInputs, setResiInputs] = useState<Record<number, string>>({});
+  // Pesanan terpilih untuk cetak label kirim batch.
+  const [selectedLabelIds, setSelectedLabelIds] = useState<number[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('');
+  // Filter pencarian + rentang tanggal pesanan (dipakai daftar & export CSV).
+  const [orderSearchInput, setOrderSearchInput] = useState('');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderDateFrom, setOrderDateFrom] = useState('');
+  const [orderDateTo, setOrderDateTo] = useState('');
+  const [exportingOrders, setExportingOrders] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Penjaga double-submit: klik ganda tidak boleh mengirim mutasi yang sama dua kali.
@@ -378,6 +397,9 @@ export default function AdminDashboardPage() {
         per_page: String(orderPerPage),
       });
       if (statusFilter) orderParams.set('status', statusFilter);
+      if (orderSearch) orderParams.set('search', orderSearch);
+      if (orderDateFrom) orderParams.set('date_from', orderDateFrom);
+      if (orderDateTo) orderParams.set('date_to', orderDateTo);
       const [ordRes, , warRes, usrRes] = await Promise.all([
         apiFetch<{ data: Order[] }>(`/admin/orders?${orderParams.toString()}`),
         loadCategories(),
@@ -405,7 +427,7 @@ export default function AdminDashboardPage() {
       if (loadAllRequestRef.current !== requestId) return;
       setError(err instanceof ApiError ? err.message : 'Gagal memuat panel admin.');
     }
-  }, [statusFilter, orderPage, orderPerPage, warPage, warPerPage, customerPage, customerPerPage, loadProductOptions, loadCategories, loadCoupons]);
+  }, [statusFilter, orderSearch, orderDateFrom, orderDateTo, orderPage, orderPerPage, warPage, warPerPage, customerPage, customerPerPage, loadProductOptions, loadCategories, loadCoupons]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -425,6 +447,29 @@ export default function AdminDashboardPage() {
     }
   }, [user, isLoading, productPage, productPerPage, productSearch, loadProducts]);
 
+  // Daftar stok menipis dimuat terpisah dengan pola yang sama.
+  // Kegagalan muat tidak menampilkan error global: badge dan section
+  // stok menipis cukup disembunyikan (threshold tetap null).
+  const loadLowStock = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ data: LowStockVariant[] }>('/admin/products/low-stock?per_page=100');
+      const items = res.data.data || [];
+      setLowStockItems(items);
+      setLowStockTotal(res.meta.pagination?.total ?? items.length);
+      setLowStockThreshold(
+        typeof res.meta.low_stock_threshold === 'number' ? res.meta.low_stock_threshold : null,
+      );
+    } catch {
+      setLowStockThreshold(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isLoading && user && (user.role === 'admin' || user.role === 'owner')) {
+      loadLowStock();
+    }
+  }, [user, isLoading, loadLowStock]);
+
   // Debounce pencarian: ketikan baru berlaku setelah berhenti ~300ms,
   // dan selalu kembali ke halaman pertama.
   useEffect(() => {
@@ -434,6 +479,36 @@ export default function AdminDashboardPage() {
     }, 300);
     return () => clearTimeout(timer);
   }, [productSearchInput]);
+
+  // Debounce yang sama untuk pencarian pesanan.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setOrderSearch(orderSearchInput.trim());
+      setOrderPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [orderSearchInput]);
+
+  // Export CSV pesanan mengikuti filter aktif (status, pencarian, tanggal).
+  const handleExportOrders = async () => {
+    if (exportingOrders) return;
+    setError(null);
+    setFeedback(null);
+    setExportingOrders(true);
+    try {
+      const filename = await downloadOrdersCsv({
+        status: statusFilter || undefined,
+        search: orderSearch || undefined,
+        date_from: orderDateFrom || undefined,
+        date_to: orderDateTo || undefined,
+      });
+      setFeedback(`CSV pesanan berhasil diunduh (${filename}).`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal mengunduh CSV pesanan.');
+    } finally {
+      setExportingOrders(false);
+    }
+  };
 
   const handleUpdateOrderStatus = (orderId: number, status: string) =>
     withBusy(async () => {
@@ -494,6 +569,21 @@ export default function AdminDashboardPage() {
     }
     });
 
+  const toggleLabelSelection = (orderId: number) => {
+    setSelectedLabelIds((prev) =>
+      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId],
+    );
+  };
+
+  const openShippingLabel = (orderId: number) => {
+    window.open(`/admin/orders/${orderId}/label`, '_blank', 'noopener');
+  };
+
+  const openBatchShippingLabels = () => {
+    if (selectedLabelIds.length === 0) return;
+    window.open(`/admin/labels?ids=${selectedLabelIds.join(',')}`, '_blank', 'noopener');
+  };
+
   const handleSubmitProduct = (e: React.FormEvent) => {
     e.preventDefault();
     const validationError = validateProductForm(productForm, editingProductId !== null);
@@ -522,7 +612,7 @@ export default function AdminDashboardPage() {
       }
       setProductForm(emptyProductForm());
       setEditingProductId(null);
-      await Promise.all([loadProducts(productPage, productPerPage, productSearch), loadProductOptions()]);
+      await Promise.all([loadProducts(productPage, productPerPage, productSearch), loadProductOptions(), loadLowStock()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menyimpan produk.');
     }
@@ -583,7 +673,7 @@ export default function AdminDashboardPage() {
       if (editingProductId === p.id) cancelEditProduct();
       setFeedback(`Produk "${p.name}" dinonaktifkan.`);
       setProductToDelete(null);
-      await Promise.all([loadProducts(productPage, productPerPage, productSearch), loadProductOptions()]);
+      await Promise.all([loadProducts(productPage, productPerPage, productSearch), loadProductOptions(), loadLowStock()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menonaktifkan produk.');
     }
@@ -1010,15 +1100,52 @@ export default function AdminDashboardPage() {
             title="Pesanan Masuk"
             description="Proses packing, input resi, dan pantau status pembayaran."
             actions={
-              <Select
-                aria-label="Filter status pesanan"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setOrderPage(1);
-                }}
-                className="w-48 py-2 text-xs"
-              >
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={openBatchShippingLabels}
+                  disabled={busy || selectedLabelIds.length === 0}
+                >
+                  <Printer className="h-3.5 w-3.5" strokeWidth={2} />
+                  Cetak Label Terpilih ({selectedLabelIds.length})
+                </Button>
+                <Input
+                  aria-label="Cari pesanan"
+                  placeholder="Cari nomor order / pembeli..."
+                  value={orderSearchInput}
+                  onChange={(e) => setOrderSearchInput(e.target.value)}
+                  className="w-56 py-2 text-xs"
+                />
+                <Input
+                  aria-label="Tanggal awal pesanan"
+                  type="date"
+                  value={orderDateFrom}
+                  onChange={(e) => {
+                    setOrderDateFrom(e.target.value);
+                    setOrderPage(1);
+                  }}
+                  className="w-40 py-2 text-xs"
+                />
+                <Input
+                  aria-label="Tanggal akhir pesanan"
+                  type="date"
+                  value={orderDateTo}
+                  onChange={(e) => {
+                    setOrderDateTo(e.target.value);
+                    setOrderPage(1);
+                  }}
+                  className="w-40 py-2 text-xs"
+                />
+                <Select
+                  aria-label="Filter status pesanan"
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setOrderPage(1);
+                  }}
+                  className="w-48 py-2 text-xs"
+                >
                 <option value="">Semua Status</option>
                 <option value="pending_approval">Menunggu Persetujuan</option>
                 <option value="pending_payment">Pending Payment</option>
@@ -1029,7 +1156,12 @@ export default function AdminDashboardPage() {
                 <option value="expired">Expired</option>
                 <option value="cancelled">Cancelled</option>
                 <option value="rejected">Ditolak Admin</option>
-              </Select>
+                </Select>
+                <Button size="sm" variant="secondary" onClick={handleExportOrders} disabled={exportingOrders}>
+                  <Download className="h-3.5 w-3.5" strokeWidth={2} />
+                  {exportingOrders ? 'Mengunduh...' : 'Export CSV'}
+                </Button>
+              </div>
             }
           />
           <div className="mt-5 divide-y divide-neutral-100 border-t border-neutral-100">
@@ -1045,6 +1177,19 @@ export default function AdminDashboardPage() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        aria-label={`Pilih pesanan ${order.order_number} untuk cetak label`}
+                        title={
+                          canPrintShippingLabel(order.status)
+                            ? 'Pilih untuk cetak label batch'
+                            : 'Label hanya untuk pesanan lunas/diproses/dikirim/selesai'
+                        }
+                        checked={selectedLabelIds.includes(order.id)}
+                        disabled={!canPrintShippingLabel(order.status)}
+                        onChange={() => toggleLabelSelection(order.id)}
+                        className="h-4 w-4 shrink-0 accent-neutral-950 disabled:cursor-not-allowed disabled:opacity-30"
+                      />
                       <span className="font-mono text-sm font-semibold tracking-tight text-neutral-950">
                         {order.order_number}
                       </span>
@@ -1098,6 +1243,18 @@ export default function AdminDashboardPage() {
                     <Button size="sm" onClick={() => handleUpdateOrderStatus(order.id, 'processing')} disabled={busy}>
                       <Package className="h-3.5 w-3.5" strokeWidth={2} />
                       Proses Packing
+                    </Button>
+                  )}
+
+                  {canPrintShippingLabel(order.status) && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => openShippingLabel(order.id)}
+                      disabled={busy}
+                    >
+                      <Printer className="h-3.5 w-3.5" strokeWidth={2} />
+                      Cetak Label
                     </Button>
                   )}
 
@@ -1426,12 +1583,83 @@ export default function AdminDashboardPage() {
             </form>
           </Card>
 
-          <Card className="lg:col-span-2">
-            <CardHeader
-              eyebrow="Inventaris"
-              title="Daftar Produk"
-              description={`${productTotalAll ?? productMeta?.total ?? products.length} produk terdaftar di katalog.`}
-            />
+          <div className="space-y-6 lg:col-span-2">
+            {lowStockThreshold !== null && (
+              <Card>
+                <CardHeader
+                  eyebrow="Inventaris"
+                  title="Stok Menipis"
+                  description={`Varian aktif dengan stok reguler ${lowStockThreshold} atau kurang. Klik Restock untuk mengubah stok lewat form edit produk.`}
+                  actions={
+                    lowStockTotal > 0 ? (
+                      <Badge tone="warning">{lowStockTotal} varian</Badge>
+                    ) : undefined
+                  }
+                />
+                <div className="mt-5 border-t border-neutral-100">
+                  {lowStockItems.length === 0 ? (
+                    <EmptyState
+                      icon={Package}
+                      title="Tidak ada stok menipis"
+                      description={`Semua varian aktif berada di atas ambang ${lowStockThreshold}.`}
+                      className="py-8"
+                    />
+                  ) : (
+                    <div className="divide-y divide-neutral-100">
+                      {lowStockItems.map((item) => {
+                        const target = item.product
+                          ? productOptions.find((p) => p.id === item.product?.id)
+                          : undefined;
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6"
+                          >
+                            <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-neutral-600">
+                              <TriangleAlert className="h-4 w-4 shrink-0 text-amber-600" strokeWidth={2} aria-hidden="true" />
+                              <span className="font-medium text-neutral-950">{item.product?.name ?? 'Produk'}</span>
+                              <span className="text-neutral-300">—</span>
+                              {item.name}
+                              <span className="font-mono text-xs text-neutral-400">{item.sku}</span>
+                            </span>
+                            <span className="flex items-center gap-3">
+                              <span className="text-sm font-semibold tabular-nums text-amber-700">
+                                Stok {item.stock_regular}
+                              </span>
+                              {target && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    startEditProduct(target);
+                                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                                  }}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Restock
+                                </Button>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {lowStockTotal > lowStockItems.length && (
+                    <p className="border-t border-neutral-100 px-5 py-3 text-xs text-neutral-500 sm:px-6">
+                      Menampilkan {lowStockItems.length} dari {lowStockTotal} varian menipis.
+                    </p>
+                  )}
+                </div>
+              </Card>
+            )}
+
+            <Card>
+              <CardHeader
+                eyebrow="Inventaris"
+                title="Daftar Produk"
+                description={`${productTotalAll ?? productMeta?.total ?? products.length} produk terdaftar di katalog.`}
+              />
             <div className="px-5 pt-5 sm:px-6">
               <div className="relative">
                 <Search
@@ -1526,6 +1754,12 @@ export default function AdminDashboardPage() {
                             <span className="text-neutral-300">/</span>
                             {v.name}
                             {!v.is_active && <Badge tone="warning">Varian Nonaktif</Badge>}
+                            {p.is_active &&
+                              v.is_active &&
+                              lowStockThreshold !== null &&
+                              v.stock_regular <= lowStockThreshold && (
+                                <Badge tone="warning">Stok menipis</Badge>
+                              )}
                           </span>
                           <span className="font-semibold tabular-nums text-neutral-950">
                             {formatRupiah(v.price)}
@@ -1550,7 +1784,8 @@ export default function AdminDashboardPage() {
               itemLabel="produk"
               disabled={productsLoading || busy}
             />
-          </Card>
+            </Card>
+          </div>
         </div>
       )}
 

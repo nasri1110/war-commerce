@@ -131,6 +131,9 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
         Route::get('/products', [AdminProductController::class, 'index']);
         Route::post('/products', [AdminProductController::class, 'store']);
         Route::post('/products/upload-image', [AdminProductController::class, 'uploadImage']);
+        // Harus terdaftar sebelum /products/{id} agar "low-stock" tidak
+        // tertangkap sebagai id produk.
+        Route::get('/products/low-stock', [AdminProductController::class, 'lowStock']);
         Route::get('/products/{id}', [AdminProductController::class, 'show']);
         Route::put('/products/{id}', [AdminProductController::class, 'update']);
         Route::delete('/products/{id}', [AdminProductController::class, 'destroy']);
@@ -143,6 +146,9 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
         Route::get('/war-events/{id}/approvals', [AdminWarApprovalController::class, 'index']);
 
         Route::get('/orders', [AdminOrderController::class, 'index']);
+        Route::get('/orders/{id}/shipping-label', [AdminOrderController::class, 'shippingLabel']);
+        Route::post('/orders/shipping-labels', [AdminOrderController::class, 'shippingLabels']);
+        Route::get('/orders/export', [AdminOrderController::class, 'export']);
         Route::post('/orders/{id}/approve', [AdminWarApprovalController::class, 'approve']);
         Route::post('/orders/{id}/reject', [AdminWarApprovalController::class, 'reject']);
         Route::patch('/orders/{id}/status', [AdminOrderController::class, 'updateStatus']);

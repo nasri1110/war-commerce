@@ -26,6 +26,8 @@ class SettingController extends Controller
     public function update(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'store_name' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'store_address' => ['sometimes', 'nullable', 'string', 'max:500'],
             'payment_timeout_minutes' => ['sometimes', 'integer', 'min:3', 'max:120'],
             'cod_enabled_global' => ['sometimes', 'boolean'],
             'cod_allowed_during_war' => ['sometimes', 'boolean'],
@@ -34,6 +36,8 @@ class SettingController extends Controller
             'service_fee_qris_percent' => ['sometimes', 'numeric', 'min:0', 'max:5'],
             'service_fee_va_flat' => ['sometimes', 'integer', 'min:0', 'max:25000'],
             'default_shipping_flat_rate' => ['sometimes', 'integer', 'min:5000', 'max:100000'],
+            // 0 berarti peringatan stok menipis nonaktif.
+            'low_stock_threshold' => ['sometimes', 'integer', 'min:0', 'max:1000'],
         ]);
 
         $old = $this->settings->all();

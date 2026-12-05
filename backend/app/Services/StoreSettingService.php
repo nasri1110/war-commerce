@@ -10,6 +10,8 @@ class StoreSettingService
     private const CACHE_KEY = 'wardrop:store_settings';
 
     public const DEFAULTS = [
+        'store_name' => ['value' => 'WarDrop', 'type' => 'string', 'description' => 'Nama toko yang tampil sebagai pengirim pada label kirim'],
+        'store_address' => ['value' => '', 'type' => 'string', 'description' => 'Alamat toko yang tampil sebagai pengirim pada label kirim'],
         'payment_timeout_minutes' => ['value' => '15', 'type' => 'integer', 'description' => 'Batas waktu bayar QRIS/VA dalam menit'],
         'cod_enabled_global' => ['value' => 'true', 'type' => 'boolean', 'description' => 'Aktifkan metode COD secara global'],
         'cod_allowed_during_war' => ['value' => 'false', 'type' => 'boolean', 'description' => 'Izinkan COD untuk pembelian item event war'],
@@ -18,6 +20,9 @@ class StoreSettingService
         'service_fee_qris_percent' => ['value' => '0.7', 'type' => 'float', 'description' => 'Biaya layanan QRIS (%)'],
         'service_fee_va_flat' => ['value' => '4500', 'type' => 'integer', 'description' => 'Biaya layanan Virtual Account (Rupiah flat)'],
         'default_shipping_flat_rate' => ['value' => '18000', 'type' => 'integer', 'description' => 'Tarif dasar ongkos kirim per kg'],
+        // Ambang peringatan stok menipis per varian. 0 berarti
+        // peringatan nonaktif (tidak ada notifikasi stok menipis).
+        'low_stock_threshold' => ['value' => '5', 'type' => 'integer', 'description' => 'Ambang peringatan stok menipis per varian (0 = nonaktif)'],
     ];
 
     public function all(): array
