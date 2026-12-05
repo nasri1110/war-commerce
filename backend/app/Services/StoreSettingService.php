@@ -13,6 +13,17 @@ class StoreSettingService
         'store_name' => ['value' => 'WarDrop', 'type' => 'string', 'description' => 'Nama toko yang tampil sebagai pengirim pada label kirim'],
         'store_address' => ['value' => '', 'type' => 'string', 'description' => 'Alamat toko yang tampil sebagai pengirim pada label kirim'],
         'payment_timeout_minutes' => ['value' => '15', 'type' => 'integer', 'description' => 'Batas waktu bayar QRIS/VA dalam menit'],
+        // Saklar per metode pembayaran (GET /payment-methods + gerbang
+        // checkout). payment_cod_enabled melengkapi cod_enabled_global
+        // yang sudah ada; keduanya harus aktif agar COD bisa dipakai.
+        'payment_qris_enabled' => ['value' => 'true', 'type' => 'boolean', 'description' => 'Aktifkan metode pembayaran QRIS'],
+        'payment_va_enabled' => ['value' => 'true', 'type' => 'boolean', 'description' => 'Aktifkan metode pembayaran Virtual Account'],
+        'payment_manual_transfer_enabled' => ['value' => 'true', 'type' => 'boolean', 'description' => 'Aktifkan metode pembayaran transfer manual'],
+        'payment_cod_enabled' => ['value' => 'true', 'type' => 'boolean', 'description' => 'Aktifkan metode pembayaran COD'],
+        'manual_bank_name' => ['value' => '', 'type' => 'string', 'description' => 'Nama bank tujuan transfer manual'],
+        'manual_bank_account_number' => ['value' => '', 'type' => 'string', 'description' => 'Nomor rekening tujuan transfer manual'],
+        'manual_bank_account_holder' => ['value' => '', 'type' => 'string', 'description' => 'Nama pemilik rekening tujuan transfer manual'],
+        'manual_transfer_timeout_minutes' => ['value' => '1440', 'type' => 'integer', 'description' => 'Batas waktu bayar transfer manual dalam menit'],
         'cod_enabled_global' => ['value' => 'true', 'type' => 'boolean', 'description' => 'Aktifkan metode COD secara global'],
         'cod_allowed_during_war' => ['value' => 'false', 'type' => 'boolean', 'description' => 'Izinkan COD untuk pembelian item event war'],
         'require_phone_verification_for_war' => ['value' => 'false', 'type' => 'boolean', 'description' => 'Wajibkan verifikasi nomor HP (OTP) sebelum checkout item war'],

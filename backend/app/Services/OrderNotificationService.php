@@ -6,7 +6,9 @@ use App\Enums\OrderStatus;
 use App\Enums\UserRole;
 use App\Models\Order;
 use App\Models\User;
+use App\Notifications\AdminManualProofUploaded;
 use App\Notifications\AdminNewApprovalQueue;
+use App\Notifications\BuyerManualProofRejected;
 use App\Notifications\BuyerOrderApproved;
 use App\Notifications\BuyerOrderExpired;
 use App\Notifications\BuyerOrderPaid;
@@ -38,6 +40,29 @@ class OrderNotificationService
                 NotificationFacade::send($staff, new AdminNewApprovalQueue($order));
             }
         });
+    }
+
+    /**
+     * Bukti transfer manual baru menunggu konfirmasi: beri tahu
+     * semua admin + owner aktif (pola notifyAdminsNewApproval).
+     */
+    public function notifyAdminsManualProofUploaded(Order $order): void
+    {
+        $this->safely('admin_manual_proof_uploaded', $order, function () use ($order): void {
+            $staff = User::query()
+                ->whereIn('role', [UserRole::Admin->value, UserRole::Owner->value])
+                ->where('is_active', true)
+                ->get();
+
+            if ($staff->isNotEmpty()) {
+                NotificationFacade::send($staff, new AdminManualProofUploaded($order));
+            }
+        });
+    }
+
+    public function notifyBuyerManualProofRejected(Order $order): void
+    {
+        $this->notifyBuyer('manual_proof_rejected', $order, new BuyerManualProofRejected($order));
     }
 
     public function notifyBuyerApproved(Order $order): void

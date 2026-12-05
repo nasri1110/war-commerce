@@ -12,11 +12,13 @@ use App\Services\AuditLogService;
 use App\Services\OrderExpirationService;
 use App\Services\OrderExportService;
 use App\Services\OrderNotificationService;
+use App\Services\Payment\PaymentService;
 use App\Services\RefundService;
 use App\Services\ShippingLabelService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -31,6 +33,7 @@ class OrderController extends Controller
         private readonly RefundService $refundService,
         private readonly ShippingLabelService $shippingLabels,
         private readonly OrderExportService $exporter,
+        private readonly PaymentService $paymentService,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -180,6 +183,115 @@ class OrderController extends Controller
         );
 
         return $this->success($order->fresh(['items', 'payment']), 'Status pesanan diperbarui.');
+    }
+
+    /**
+     * Konfirmasi lunas pesanan transfer manual: bukti yang
+     * berstatus pending ditandai verified, lalu order dilunasi
+     * lewat PaymentService::markAsPaid (transaksi + notifikasi
+     * BuyerOrderPaid sendiri). Status bukti disimpan dalam
+     * transaksi terpisah sebelum markAsPaid agar kedua transaksi
+     * tidak saling mengunci baris yang sama secara bersarang.
+     */
+    public function confirmManualPayment(Request $request, int $id): JsonResponse
+    {
+        DB::transaction(function () use ($id): void {
+            /** @var Order $locked */
+            $locked = Order::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+
+            $this->assertManualProofPending($locked);
+
+            $locked->update(['manual_proof_status' => 'verified']);
+        });
+
+        $paid = $this->paymentService->markAsPaid($id);
+
+        $this->audit->record(
+            $request->user(),
+            'order.manual_payment_confirmed',
+            Order::class,
+            $paid->id,
+            ['status' => OrderStatus::PendingPayment->value, 'manual_proof_status' => 'pending'],
+            [
+                'status' => $paid->status->value,
+                'manual_proof_status' => 'verified',
+                'order_number' => $paid->order_number,
+            ],
+        );
+
+        return $this->success($paid->fresh(['items', 'payment']), 'Pembayaran transfer manual dikonfirmasi lunas.');
+    }
+
+    /**
+     * Tolak bukti transfer manual (mis. nominal tidak cocok /
+     * bukti tidak terbaca). Order tetap pending_payment agar
+     * pembeli bisa mengunggah ulang; pembeli dinotifikasi in-app.
+     */
+    public function rejectManualProof(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $reason = isset($validated['reason']) && trim((string) $validated['reason']) !== ''
+            ? trim((string) $validated['reason'])
+            : null;
+
+        $rejected = DB::transaction(function () use ($id, $reason): Order {
+            /** @var Order $locked */
+            $locked = Order::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+
+            $this->assertManualProofPending($locked);
+
+            $locked->update([
+                'manual_proof_status' => 'rejected',
+                'manual_proof_rejection_reason' => $reason,
+            ]);
+
+            return $locked->fresh(['items', 'payment']);
+        });
+
+        $this->audit->record(
+            $request->user(),
+            'order.manual_proof_rejected',
+            Order::class,
+            $rejected->id,
+            ['manual_proof_status' => 'pending'],
+            [
+                'manual_proof_status' => 'rejected',
+                'manual_proof_rejection_reason' => $reason,
+                'order_number' => $rejected->order_number,
+            ],
+        );
+
+        $this->notifications->notifyBuyerManualProofRejected($rejected);
+
+        return $this->success($rejected, 'Bukti transfer ditolak. Pembeli diminta mengunggah ulang.');
+    }
+
+    /**
+     * Order harus transfer manual yang masih menunggu pembayaran
+     * dengan bukti berstatus pending. Belum ada bukti (atau bukti
+     * sudah ditolak/terverifikasi) -> MANUAL_PROOF_REQUIRED.
+     */
+    private function assertManualProofPending(Order $order): void
+    {
+        if ($order->payment_method !== PaymentMethod::ManualTransfer
+            || $order->status !== OrderStatus::PendingPayment) {
+            throw new ApiException(
+                'Pesanan ini bukan pesanan transfer manual yang menunggu pembayaran.',
+                'MANUAL_PAYMENT_NOT_APPLICABLE',
+                422,
+            );
+        }
+
+        if ($order->manual_proof_status !== 'pending') {
+            throw new ApiException(
+                'Pembeli belum mengunggah bukti transfer yang menunggu konfirmasi.',
+                'MANUAL_PROOF_REQUIRED',
+                422,
+            );
+        }
     }
 
     /**

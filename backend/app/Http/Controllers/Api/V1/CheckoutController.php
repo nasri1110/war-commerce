@@ -30,6 +30,7 @@ class CheckoutController extends Controller
                 PaymentMethod::Qris->value,
                 PaymentMethod::Va->value,
                 PaymentMethod::Cod->value,
+                PaymentMethod::ManualTransfer->value,
             ])],
             'bank_code' => ['required_if:payment_method,va', 'nullable', 'string', Rule::in(config('wardrop.supported_va_banks', []))],
             'courier_code' => ['required', 'string', 'max:30'],

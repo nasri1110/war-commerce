@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 class Order extends Model
 {
@@ -25,7 +27,18 @@ class Order extends Model
     protected $hidden = ['refund_account_number'];
 
     /** @var list<string> */
-    protected $appends = ['refund_account_number_masked'];
+    protected $appends = ['refund_account_number_masked', 'manual_proof_url'];
+
+    /**
+     * Default atribut agar respons order yang baru dibuat (belum
+     * di-refresh dari DB) tetap membawa manual_proof_status 'none'
+     * sesuai kontrak API, bukan null.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'manual_proof_status' => 'none',
+    ];
 
     protected $fillable = [
         'order_number',
@@ -56,6 +69,10 @@ class Order extends Model
         'tracking_number',
         'notes',
         'rejection_reason',
+        'manual_proof_path',
+        'manual_proof_status',
+        'manual_proof_uploaded_at',
+        'manual_proof_rejection_reason',
         'expires_at',
         'paid_at',
         'shipped_at',
@@ -84,6 +101,7 @@ class Order extends Model
             'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'refunded_at' => 'datetime',
+            'manual_proof_uploaded_at' => 'datetime',
         ];
     }
 
@@ -96,6 +114,29 @@ class Order extends Model
     public function amountDue(): int
     {
         return max(0, (int) $this->total_amount - (int) $this->store_credit_used);
+    }
+
+    /**
+     * URL publik bukti transfer manual (disk public). Null bila
+     * belum ada bukti. Dibungkus try/catch agar serialisasi order
+     * tidak pernah gagal hanya karena disk tidak tersedia di
+     * konteks tertentu (mis. job/console tanpa konfigurasi storage).
+     */
+    protected function manualProofUrl(): Attribute
+    {
+        return Attribute::get(function (): ?string {
+            $path = (string) ($this->attributes['manual_proof_path'] ?? '');
+
+            if ($path === '') {
+                return null;
+            }
+
+            try {
+                return Storage::disk('public')->url($path);
+            } catch (Throwable) {
+                return null;
+            }
+        });
     }
 
     protected function refundAccountNumberMasked(): Attribute

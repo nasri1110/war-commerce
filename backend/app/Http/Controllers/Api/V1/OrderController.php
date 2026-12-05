@@ -3,15 +3,20 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\RefundMethod;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Services\AuditLogService;
+use App\Services\OrderNotificationService;
 use App\Services\Payment\PaymentService;
 use App\Services\RefundService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
@@ -21,6 +26,8 @@ class OrderController extends Controller
     public function __construct(
         private readonly PaymentService $paymentService,
         private readonly RefundService $refundService,
+        private readonly AuditLogService $audit,
+        private readonly OrderNotificationService $notifications,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -132,8 +139,9 @@ class OrderController extends Controller
 
     /**
      * Pembeli mengisi rekening tujuan refund untuk order sendiri
-     * (VA, atau COD yang memilih transfer manual). Nomor rekening
-     * hanya tampil termasking (****1234) pada respons API.
+     * (VA, atau COD/transfer manual yang memilih jalur transfer
+     * manual). Nomor rekening hanya tampil termasking (****1234)
+     * pada respons API.
      */
     public function refundAccount(Request $request, string $orderNumber): JsonResponse
     {
@@ -154,8 +162,9 @@ class OrderController extends Controller
     }
 
     /**
-     * Pembeli COD memilih jalur refund sebelum admin memproses:
-     * manual_transfer (ke rekening) atau store_credit (saldo toko).
+     * Pembeli COD / transfer manual memilih jalur refund sebelum
+     * admin memproses: manual_transfer (ke rekening) atau
+     * store_credit (saldo toko).
      */
     public function refundChoice(Request $request, string $orderNumber): JsonResponse
     {
@@ -181,6 +190,101 @@ class OrderController extends Controller
     }
 
     /**
+     * Pembeli mengunggah bukti transfer untuk order transfer manual
+     * miliknya. Hanya order manual_transfer yang masih
+     * pending_payment; unggahan ulang mengganti file lama dan
+     * mengembalikan status bukti ke pending (termasuk setelah
+     * bukti sebelumnya ditolak admin).
+     */
+    public function uploadPaymentProof(Request $request, string $orderNumber): JsonResponse
+    {
+        $validated = $request->validate([
+            'proof' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ]);
+
+        $order = $request->user()
+            ->orders()
+            ->where('order_number', $orderNumber)
+            ->firstOrFail();
+
+        $this->assertManualProofUploadable($order);
+
+        $path = $validated['proof']->store('payment-proofs', 'public');
+
+        // Disk public dikonfigurasi throw=false: kegagalan tulis
+        // kembali sebagai false (pola upload gambar produk).
+        if ($path === false) {
+            throw new ApiException('Gagal menyimpan bukti transfer. Silakan coba lagi.', 'UPLOAD_FAILED', 500);
+        }
+
+        $oldPath = null;
+
+        try {
+            $updated = DB::transaction(function () use ($order, $path, &$oldPath): Order {
+                /** @var Order $locked */
+                $locked = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+                // Cek ulang di dalam lock: order bisa saja baru
+                // kedaluwarsa/dikonfirmasi di antara cek awal dan
+                // penyimpanan file.
+                $this->assertManualProofUploadable($locked);
+
+                $oldPath = $locked->manual_proof_path;
+
+                $locked->update([
+                    'manual_proof_path' => $path,
+                    'manual_proof_status' => 'pending',
+                    'manual_proof_uploaded_at' => now(),
+                    'manual_proof_rejection_reason' => null,
+                ]);
+
+                return $locked->fresh(['items', 'payment']);
+            });
+        } catch (\Throwable $e) {
+            // Transaksi gagal: file baru tidak boleh yatim di disk.
+            Storage::disk('public')->delete($path);
+
+            throw $e;
+        }
+
+        // Ganti bukti: hapus file lama setelah transaksi commit.
+        if (is_string($oldPath) && $oldPath !== '' && $oldPath !== $path) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        $this->audit->record(
+            $request->user(),
+            'order.manual_proof_uploaded',
+            Order::class,
+            $updated->id,
+            null,
+            [
+                'order_number' => $updated->order_number,
+                'manual_proof_path' => $path,
+                'manual_proof_status' => 'pending',
+            ],
+        );
+
+        // Beri tahu admin + owner ada bukti menunggu konfirmasi.
+        // Kegagalan notifikasi ditelan OrderNotificationService.
+        $this->notifications->notifyAdminsManualProofUploaded($updated);
+
+        return $this->success($updated, 'Bukti transfer berhasil diunggah. Menunggu konfirmasi admin.');
+    }
+
+    private function assertManualProofUploadable(Order $order): void
+    {
+        if ($order->payment_method !== PaymentMethod::ManualTransfer
+            || $order->status !== OrderStatus::PendingPayment) {
+            throw new ApiException(
+                'Bukti transfer hanya dapat diunggah untuk pesanan transfer manual yang masih menunggu pembayaran.',
+                'MANUAL_PROOF_NOT_ALLOWED',
+                422,
+            );
+        }
+    }
+
+    /**
      * Local/Mock-mode payment settlement helper so QA & client demos can simulate instant QRIS/VA webhook.
      * Hard-disabled unless ALLOW_PAYMENT_SIMULATION=true AND the environment is local/testing,
      * so a production deploy can never mark orders as paid through this endpoint.
@@ -195,6 +299,16 @@ class OrderController extends Controller
             ->orders()
             ->where('order_number', $orderNumber)
             ->firstOrFail();
+
+        // Transfer manual tidak boleh dilunasi lewat simulasi:
+        // pelunasan wajib lewat unggah bukti + konfirmasi admin.
+        if ($order->payment_method === PaymentMethod::ManualTransfer) {
+            throw new ApiException(
+                'Pesanan transfer manual hanya dapat dilunasi lewat konfirmasi admin setelah bukti transfer diunggah.',
+                'MANUAL_PAYMENT_CONFIRMATION_REQUIRED',
+                422,
+            );
+        }
 
         $updated = $this->paymentService->markAsPaid($order->id, [
             'simulated_by_user_id' => $request->user()->id,

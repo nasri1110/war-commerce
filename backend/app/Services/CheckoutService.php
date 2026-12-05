@@ -60,6 +60,12 @@ class CheckoutService
             }
         }
 
+        // Saklar metode pembayaran (payment_{method}_enabled): metode
+        // yang dimatikan owner ditolak sebelum stok apa pun di-reserve.
+        // Guardrail COD lama (cod_enabled_global dll.) tetap berlaku
+        // di validateCodGuardrails.
+        $this->assertPaymentMethodEnabled($paymentMethod);
+
         // Layer 1: Per-user immediate anti-double-click lock. The TTL must
         // outlive the slowest step inside the lock (the Midtrans charge
         // allows a 12s HTTP timeout), otherwise the lock expires
@@ -393,6 +399,17 @@ class CheckoutService
                     ? $warEvent->payment_timeout_minutes
                     : (int) $this->settings->get('payment_timeout_minutes', 15);
 
+                // Transfer manual: timeout event hanya dipakai bila
+                // admin mengaturnya secara khusus (nilai schema
+                // default 15 dianggap "tidak diatur"); selain itu
+                // setting manual_transfer_timeout_minutes (1440).
+                if ($paymentMethod === PaymentMethod::ManualTransfer) {
+                    $eventTimeout = $warEvent?->payment_timeout_minutes;
+                    $timeoutMinutes = ($eventTimeout !== null && (int) $eventTimeout !== 15)
+                        ? (int) $eventTimeout
+                        : (int) $this->settings->get('manual_transfer_timeout_minutes', 1440);
+                }
+
                 $isCod = $paymentMethod === PaymentMethod::Cod;
 
                 // Saldo toko dipakai di dalam transaksi yang sama dengan
@@ -485,7 +502,10 @@ class CheckoutService
             // dibuat saat admin approve. Record pembayaran pending sudah
             // dibuat di dalam transaksi (menyimpan metode + bank pilihan).
             // Order lunas penuh dengan saldo toko juga tidak di-charge.
-            if (! $isApprovalMode && $paymentMethod !== PaymentMethod::Cod && $order->amountDue() > 0) {
+            // Transfer manual tidak pernah di-charge ke gateway: pembeli
+            // mentransfer sendiri lalu mengunggah bukti untuk
+            // dikonfirmasi admin.
+            if (! $isApprovalMode && $paymentMethod !== PaymentMethod::Cod && $paymentMethod !== PaymentMethod::ManualTransfer && $order->amountDue() > 0) {
                 try {
                     $this->paymentService->chargePendingPayment($order, $paymentMethod, $bankCode);
                     $order->load('payment');
@@ -592,12 +612,37 @@ class CheckoutService
         }
     }
 
+    /**
+     * Tolak checkout bila metode pembayaran dimatikan owner lewat
+     * setting payment_{method}_enabled. StoreCredit bukan input
+     * pembeli (hanya ditulis server) sehingga tidak pernah dicek.
+     */
+    private function assertPaymentMethodEnabled(PaymentMethod $method): void
+    {
+        $settingKey = match ($method) {
+            PaymentMethod::Qris => 'payment_qris_enabled',
+            PaymentMethod::Va => 'payment_va_enabled',
+            PaymentMethod::Cod => 'payment_cod_enabled',
+            PaymentMethod::ManualTransfer => 'payment_manual_transfer_enabled',
+            PaymentMethod::StoreCredit => null,
+        };
+
+        if ($settingKey !== null && ! (bool) $this->settings->get($settingKey, true)) {
+            throw new ApiException(
+                'Metode pembayaran ini sedang tidak tersedia.',
+                'PAYMENT_METHOD_DISABLED',
+                422,
+            );
+        }
+    }
+
     private function calculateServiceFee(int $baseAmount, PaymentMethod $method): int
     {
         return match ($method) {
             PaymentMethod::Qris => (int) round($baseAmount * ((float) $this->settings->get('service_fee_qris_percent', 0.7) / 100)),
             PaymentMethod::Va => (int) $this->settings->get('service_fee_va_flat', 4500),
             PaymentMethod::Cod => 0,
+            PaymentMethod::ManualTransfer => 0,
             // Tidak pernah dipilih pembeli di checkout (fee dihitung dari
             // metode pilihan sebelum saldo diterapkan); case ini hanya
             // menjaga match tetap exhaustif.

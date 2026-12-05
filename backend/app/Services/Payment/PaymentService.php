@@ -67,6 +67,22 @@ class PaymentService
             ]);
         }
 
+        // Transfer manual: tidak ada charge gateway sama sekali.
+        // Pembeli mentransfer ke rekening toko lalu mengunggah bukti;
+        // order menjadi Paid hanya lewat konfirmasi admin
+        // (markAsPaid dari endpoint confirm-manual-payment).
+        if ($method === PaymentMethod::ManualTransfer) {
+            return Payment::create([
+                'order_id' => $order->id,
+                'gateway' => 'manual_transfer',
+                'external_id' => 'MANUAL-'.$order->order_number,
+                'payment_type' => PaymentMethod::ManualTransfer->value,
+                'amount' => $amountDue,
+                'status' => PaymentStatus::Pending,
+                'expires_at' => $order->expires_at,
+            ]);
+        }
+
         return Payment::create([
             'order_id' => $order->id,
             'gateway' => config('wardrop.payment_driver', 'mock'),
@@ -107,7 +123,7 @@ class PaymentService
     {
         $payment = $this->createPendingForOrder($order, $method, $bankCode);
 
-        if ($method === PaymentMethod::Cod) {
+        if ($method === PaymentMethod::Cod || $method === PaymentMethod::ManualTransfer) {
             return $payment;
         }
 

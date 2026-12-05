@@ -164,7 +164,12 @@ class WarApprovalService
             // direct. Bila gagal, order dibatalkan dan stok dikembalikan
             // agar tidak ada reserve yang nyangkut setengah jalan.
             // Order lunas penuh dengan saldo toko tidak di-charge.
-            if ($approved->payment_method !== PaymentMethod::Cod && $approved->amountDue() > 0) {
+            // Transfer manual juga tidak di-charge: pembeli mentransfer
+            // sendiri lalu mengunggah bukti untuk dikonfirmasi admin.
+            // Metode yang dimatikan owner di tengah jalan TIDAK memblokir
+            // approve order antrean yang sudah ada (tidak ada cek
+            // payment_*_enabled di sini).
+            if ($approved->payment_method !== PaymentMethod::Cod && $approved->payment_method !== PaymentMethod::ManualTransfer && $approved->amountDue() > 0) {
                 try {
                     $bankCode = $approved->payment?->bank_code;
                     $this->paymentService->chargePendingPayment($approved, $approved->payment_method, $bankCode);
@@ -288,7 +293,11 @@ class WarApprovalService
         return match ($order->payment_method) {
             PaymentMethod::Qris => (int) config('wardrop.approval_payment_timeout_minutes.qris', 10),
             PaymentMethod::Va => (int) config('wardrop.approval_payment_timeout_minutes.va', 15),
+            PaymentMethod::ManualTransfer => (int) config('wardrop.approval_payment_timeout_minutes.manual_transfer', 120),
             PaymentMethod::Cod => 0,
+            // Lunas penuh saldo toko tidak pernah sampai sini (timer
+            // null); case ini hanya menjaga match tetap exhaustif.
+            PaymentMethod::StoreCredit => 0,
         };
     }
 }

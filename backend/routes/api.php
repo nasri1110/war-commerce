@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\CouponController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
+use App\Http\Controllers\Api\V1\PaymentMethodController;
 use App\Http\Controllers\Api\V1\PhoneVerificationController;
 use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\V1\Owner\AdminAccountController;
@@ -35,6 +36,7 @@ Route::get('/health', fn () => response()->json([
 ]));
 
 // Public Storefront & War Catalog
+Route::get('/payment-methods', [PaymentMethodController::class, 'index']);
 Route::get('/products', [CatalogController::class, 'products']);
 Route::get('/products/{slug}', [CatalogController::class, 'productDetail']);
 Route::get('/products/{slug}/reviews', [ReviewController::class, 'productReviews']);
@@ -93,6 +95,7 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
     Route::get('/orders', [OrderController::class, 'index']);
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
     Route::post('/orders/{orderNumber}/simulate-pay', [OrderController::class, 'simulatePay']);
+    Route::post('/orders/{orderNumber}/payment-proof', [OrderController::class, 'uploadPaymentProof']);
     Route::post('/orders/{orderNumber}/refund-account', [OrderController::class, 'refundAccount']);
     Route::post('/orders/{orderNumber}/refund-choice', [OrderController::class, 'refundChoice']);
 
@@ -152,6 +155,8 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
         Route::post('/orders/{id}/approve', [AdminWarApprovalController::class, 'approve']);
         Route::post('/orders/{id}/reject', [AdminWarApprovalController::class, 'reject']);
         Route::patch('/orders/{id}/status', [AdminOrderController::class, 'updateStatus']);
+        Route::post('/orders/{id}/confirm-manual-payment', [AdminOrderController::class, 'confirmManualPayment']);
+        Route::post('/orders/{id}/reject-manual-proof', [AdminOrderController::class, 'rejectManualProof']);
         Route::post('/orders/{id}/ship', [AdminOrderController::class, 'ship']);
         Route::post('/orders/{id}/refund', [AdminOrderController::class, 'refund']);
 

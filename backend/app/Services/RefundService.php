@@ -65,7 +65,10 @@ class RefundService
             $this->assertRefundNotSettled($locked);
             $this->assertRefundableState($locked);
 
-            if (! in_array($locked->payment_method, [PaymentMethod::Va, PaymentMethod::Cod], true)) {
+            // Transfer manual diperlakukan seperti COD: refund-nya
+            // tidak lewat gateway, jadi pembeli boleh mengisi
+            // rekening tujuan (bila memilih jalur transfer manual).
+            if (! in_array($locked->payment_method, [PaymentMethod::Va, PaymentMethod::Cod, PaymentMethod::ManualTransfer], true)) {
                 throw new ApiException(
                     'Refund pesanan ini tidak memerlukan rekening tujuan.',
                     'REFUND_ACCOUNT_NOT_REQUIRED',
@@ -103,8 +106,9 @@ class RefundService
     }
 
     /**
-     * Pembeli COD memilih jalur refund sebelum admin memproses:
-     * manual_transfer (ke rekening) atau store_credit (saldo toko).
+     * Pembeli COD / transfer manual memilih jalur refund sebelum
+     * admin memproses: manual_transfer (ke rekening) atau
+     * store_credit (saldo toko).
      */
     public function submitRefundChoice(User $buyer, Order $order, RefundMethod $choice): Order
     {
@@ -118,9 +122,9 @@ class RefundService
             $this->assertRefundNotSettled($locked);
             $this->assertRefundableState($locked);
 
-            if ($locked->payment_method !== PaymentMethod::Cod) {
+            if (! in_array($locked->payment_method, [PaymentMethod::Cod, PaymentMethod::ManualTransfer], true)) {
                 throw new ApiException(
-                    'Pilihan jalur refund hanya berlaku untuk pesanan COD.',
+                    'Pilihan jalur refund hanya berlaku untuk pesanan COD dan transfer manual.',
                     'REFUND_CHOICE_NOT_APPLICABLE',
                     422,
                 );
@@ -401,12 +405,15 @@ class RefundService
         return match ($order->payment_method) {
             PaymentMethod::Qris => RefundMethod::Gateway,
             PaymentMethod::Va => $this->requireBankAccount($order, RefundMethod::Gateway),
-            PaymentMethod::Cod => $this->resolveCodRefundMethod($order),
+            // COD dan transfer manual sama-sama tidak punya jalur
+            // refund gateway: pembeli memilih transfer manual ke
+            // rekening atau saldo toko.
+            PaymentMethod::Cod, PaymentMethod::ManualTransfer => $this->resolveBuyerChoiceRefundMethod($order),
             PaymentMethod::StoreCredit => RefundMethod::StoreCredit,
         };
     }
 
-    private function resolveCodRefundMethod(Order $order): RefundMethod
+    private function resolveBuyerChoiceRefundMethod(Order $order): RefundMethod
     {
         if (! in_array($order->refund_method, [RefundMethod::ManualTransfer, RefundMethod::StoreCredit], true)) {
             throw new ApiException(

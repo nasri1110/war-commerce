@@ -68,5 +68,8 @@ return [
     'approval_payment_timeout_minutes' => [
         'qris' => (int) env('WARDROP_APPROVAL_TIMEOUT_QRIS', 10),
         'va' => (int) env('WARDROP_APPROVAL_TIMEOUT_VA', 15),
+        // Transfer manual butuh waktu transfer + unggah bukti +
+        // konfirmasi admin, jadi defaultnya jauh lebih longgar.
+        'manual_transfer' => (int) env('WARDROP_APPROVAL_TIMEOUT_MANUAL', 120),
     ],
 ];
