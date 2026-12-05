@@ -49,6 +49,7 @@ CMD ["php-fpm"]
 FROM base AS prod
 COPY ./backend /var/www
 RUN composer install --no-dev --optimize-autoloader --no-interaction \
+    && php artisan storage:link \
     && chown -R www-data:www-data /var/www/storage /var/www/bootstrap/cache
 USER www-data
 EXPOSE 9000

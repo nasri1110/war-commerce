@@ -12,6 +12,7 @@ use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class ProductController extends Controller
@@ -23,7 +24,7 @@ class ProductController extends Controller
     public function index(Request $request): JsonResponse
     {
         $products = Product::query()
-            ->with(['category:id,name,slug', 'variants'])
+            ->with(['category:id,name,slug', 'variants', 'images'])
             ->latest('id')
             ->paginate(15);
 
@@ -33,9 +34,11 @@ class ProductController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'category_id' => ['nullable', 'exists:categories,id'],
+            'category_id' => ['required', 'exists:categories,id'],
             'name' => ['required', 'string', 'max:200'],
-            'description' => ['nullable', 'string'],
+            'description' => ['required', 'string', 'min:10'],
+            'images' => ['required', 'array', 'min:1'],
+            'images.*' => ['required', 'url', 'max:500'],
             'thumbnail_url' => ['nullable', 'url', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],
             'variants' => ['required', 'array', 'min:1'],
@@ -49,13 +52,17 @@ class ProductController extends Controller
         $product = DB::transaction(function () use ($validated, $request): Product {
             $slug = Str::slug($validated['name']).'-'.strtolower(Str::random(4));
             $product = Product::create([
-                'category_id' => $validated['category_id'] ?? null,
+                'category_id' => $validated['category_id'],
                 'name' => $validated['name'],
                 'slug' => $slug,
-                'description' => $validated['description'] ?? null,
-                'thumbnail_url' => $validated['thumbnail_url'] ?? null,
+                'description' => $validated['description'],
+                // The first gallery image is the main image shown on
+                // catalog cards, so thumbnail_url mirrors it.
+                'thumbnail_url' => $validated['images'][0],
                 'is_active' => $validated['is_active'] ?? true,
             ]);
+
+            $this->syncImages($product, $validated['images']);
 
             foreach ($validated['variants'] as $variantData) {
                 $this->assertSkuAvailable(strtoupper($variantData['sku']));
@@ -71,7 +78,7 @@ class ProductController extends Controller
 
             $this->audit->record($request->user(), 'product.created', Product::class, $product->id, null, $product->load('variants')->toArray());
 
-            return $product->load(['category', 'variants']);
+            return $product->load(['category', 'variants', 'images']);
         });
 
         return $this->created($product, 'Produk berhasil dibuat.');
@@ -79,7 +86,7 @@ class ProductController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        $product = Product::query()->with(['category', 'variants'])->findOrFail($id);
+        $product = Product::query()->with(['category', 'variants', 'images'])->findOrFail($id);
 
         return $this->success($product);
     }
@@ -88,10 +95,15 @@ class ProductController extends Controller
     {
         $product = Product::query()->with('variants')->findOrFail($id);
 
+        // Partial updates stay partial (only sent keys change), but a
+        // key that IS sent may not be emptied: category, description
+        // and images are required product fields.
         $validated = $request->validate([
-            'category_id' => ['nullable', 'exists:categories,id'],
-            'name' => ['sometimes', 'string', 'max:200'],
-            'description' => ['nullable', 'string'],
+            'category_id' => ['sometimes', 'required', 'exists:categories,id'],
+            'name' => ['sometimes', 'required', 'string', 'max:200'],
+            'description' => ['sometimes', 'required', 'string', 'min:10'],
+            'images' => ['sometimes', 'array', 'min:1'],
+            'images.*' => ['required', 'url', 'max:500'],
             'thumbnail_url' => ['nullable', 'url', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],
             'variants' => ['sometimes', 'array', 'min:1'],
@@ -107,7 +119,21 @@ class ProductController extends Controller
         $oldSnapshot = $product->toArray();
 
         $updated = DB::transaction(function () use ($product, $validated, $oldSnapshot, $request): Product {
-            $product->update(collect($validated)->only(['category_id', 'name', 'description', 'thumbnail_url', 'is_active'])->toArray());
+            $attributes = collect($validated)->only(['category_id', 'name', 'description', 'is_active'])->toArray();
+
+            // Gallery is the source of truth for images; thumbnail_url
+            // always mirrors the first gallery image. A lone
+            // thumbnail_url (legacy payload) becomes a one-image
+            // gallery so the two never diverge.
+            if (isset($validated['images'])) {
+                $this->syncImages($product, $validated['images']);
+                $attributes['thumbnail_url'] = $validated['images'][0];
+            } elseif (! empty($validated['thumbnail_url'])) {
+                $this->syncImages($product, [$validated['thumbnail_url']]);
+                $attributes['thumbnail_url'] = $validated['thumbnail_url'];
+            }
+
+            $product->update($attributes);
 
             if (isset($validated['variants'])) {
                 foreach ($validated['variants'] as $vData) {
@@ -136,7 +162,7 @@ class ProductController extends Controller
                 }
             }
 
-            $fresh = $product->fresh(['category', 'variants']);
+            $fresh = $product->fresh(['category', 'variants', 'images']);
             $this->audit->record($request->user(), 'product.updated', Product::class, $product->id, $oldSnapshot, $fresh->toArray());
 
             return $fresh;
@@ -157,6 +183,52 @@ class ProductController extends Controller
     public function categories(): JsonResponse
     {
         return $this->success(Category::query()->orderBy('name')->get());
+    }
+
+    /**
+     * Upload a product image and return its public URL so the admin
+     * form can store it in thumbnail_url. Kept separate from
+     * store/update so their JSON contract stays unchanged.
+     *
+     * The `image`/`mimes` rules inspect the file contents (not just
+     * the client-supplied extension), and store() generates a random
+     * filename under storage/app/public/products, which is served as
+     * static files only — never executed.
+     */
+    public function uploadImage(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'image' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ]);
+
+        $path = $validated['image']->store('products', 'public');
+
+        $this->audit->record($request->user(), 'product.image_uploaded', Product::class, null, null, [
+            'path' => $path,
+        ]);
+
+        return $this->created([
+            'path' => $path,
+            'url' => Storage::disk('public')->url($path),
+        ], 'Gambar produk berhasil diunggah.');
+    }
+
+    /**
+     * Replace the product gallery with the given image URLs, in
+     * order. The first URL is the main image.
+     *
+     * @param  array<int, string>  $urls
+     */
+    private function syncImages(Product $product, array $urls): void
+    {
+        $product->images()->delete();
+
+        foreach (array_values($urls) as $index => $url) {
+            $product->images()->create([
+                'url' => $url,
+                'sort_order' => $index,
+            ]);
+        }
     }
 
     /**

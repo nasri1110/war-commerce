@@ -28,7 +28,7 @@ class CatalogController extends Controller
         // class errors) and the JSON shape stays identical either way.
         $products = Cache::remember($cacheKey, now()->addSeconds(30), function () use ($request) {
             $query = Product::query()
-                ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price')])
+                ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price'), 'images'])
                 ->where('is_active', true);
 
             if ($search = trim((string) $request->query('q', ''))) {
@@ -51,7 +51,7 @@ class CatalogController extends Controller
     public function productDetail(string $slug): JsonResponse
     {
         $product = Cache::remember("catalog:product:{$slug}", now()->addSeconds(30), fn () => Product::query()
-            ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price')])
+            ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price'), 'images'])
             ->where('slug', $slug)
             ->where('is_active', true)
             ->firstOrFail()

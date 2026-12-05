@@ -33,4 +33,13 @@ class Product extends Model
     {
         return $this->hasMany(ProductVariant::class);
     }
+
+    /**
+     * Gallery images in display order. The first image is the main
+     * one and is mirrored into thumbnail_url for the catalog cards.
+     */
+    public function images(): HasMany
+    {
+        return $this->hasMany(ProductImage::class)->orderBy('sort_order')->orderBy('id');
+    }
 }

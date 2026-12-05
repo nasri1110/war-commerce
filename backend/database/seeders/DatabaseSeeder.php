@@ -105,6 +105,15 @@ class DatabaseSeeder extends Seeder
             ],
         );
 
+        // Gallery: first image mirrors thumbnail_url (main image).
+        $product1->images()->firstOrCreate(
+            ['sort_order' => 0],
+            ['url' => 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&q=80'],
+        );
+        $product1->images()->firstOrCreate(
+            ['sort_order' => 1],
+            ['url' => 'https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?w=800&q=80'],
+        );
         $v1a = $product1->variants()->firstOrCreate(
             ['sku' => 'AV01-BLK-42'],
             ['name' => 'Black / EU 42', 'price' => 450000, 'weight_gram' => 950, 'stock_regular' => 15, 'is_active' => true],
@@ -123,6 +132,11 @@ class DatabaseSeeder extends Seeder
                 'thumbnail_url' => 'https://images.unsplash.com/photo-1556821840-3a63f95609a7?w=800&q=80',
                 'is_active' => true,
             ],
+        );
+
+        $product2->images()->firstOrCreate(
+            ['sort_order' => 0],
+            ['url' => 'https://images.unsplash.com/photo-1556821840-3a63f95609a7?w=800&q=80'],
         );
 
         $v2a = $product2->variants()->firstOrCreate(

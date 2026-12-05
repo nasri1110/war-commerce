@@ -59,7 +59,9 @@ war-commerce/
    ```bash
    docker compose exec backend php artisan key:generate
    docker compose exec backend php artisan migrate --seed
+   docker compose exec backend php artisan storage:link
    ```
+   > `storage:link` wajib agar gambar produk hasil upload admin (`storage/app/public/products`) bisa diakses publik lewat `/storage/...`. Pada stack production (`docker-compose.prod.yml`) symlink dibuat saat build image dan file upload disimpan di volume `wardrop-storage` yang juga di-mount ke nginx.
 4. Akses aplikasi:
    - **Frontend Web (User / Admin / Owner):** `http://localhost:3000`
    - **Backend API:** `http://localhost:8000/api/v1`
