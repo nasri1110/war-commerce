@@ -23,12 +23,32 @@ class ProductController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $products = Product::query()
-            ->with(['category:id,name,slug', 'variants', 'images'])
-            ->latest('id')
-            ->paginate(15);
+        $validated = $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ]);
 
-        return $this->success($products);
+        $perPage = $validated['per_page'] ?? 15;
+        $search = trim((string) ($validated['search'] ?? ''));
+
+        $query = Product::query()
+            ->with(['category:id,name,slug', 'variants', 'images'])
+            ->latest('id');
+
+        if ($search !== '') {
+            // Portable case-insensitive contains-match: LOWER() on both
+            // sides works the same on SQLite (tests) and PostgreSQL
+            // (prod). Wildcards in the keyword are escaped so a search
+            // for "%" matches a literal percent sign, not everything.
+            $pattern = '%'.mb_strtolower(addcslashes($search, '%_\\')).'%';
+            $query->where(function ($q) use ($pattern): void {
+                $q->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$pattern])
+                    ->orWhereHas('variants', fn ($v) => $v->whereRaw("LOWER(sku) LIKE ? ESCAPE '\\'", [$pattern]))
+                    ->orWhereHas('category', fn ($c) => $c->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$pattern]));
+            });
+        }
+
+        return $this->paginated($query->paginate($perPage));
     }
 
     public function store(Request $request): JsonResponse

@@ -14,11 +14,15 @@ class AuditLogController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+        ]);
+
         $logs = AuditLog::query()
             ->with('actor:id,name,email,role')
             ->latest('id')
-            ->paginate(25);
+            ->paginate($validated['per_page'] ?? 25);
 
-        return $this->success($logs);
+        return $this->paginated($logs);
     }
 }

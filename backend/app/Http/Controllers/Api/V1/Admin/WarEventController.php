@@ -28,14 +28,18 @@ class WarEventController extends Controller
         private readonly AuditLogService $audit,
     ) {}
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+        ]);
+
         $events = WarEvent::query()
             ->with(['items.productVariant.product'])
             ->latest('id')
-            ->paginate(15);
+            ->paginate($validated['per_page'] ?? 15);
 
-        return $this->success($events);
+        return $this->paginated($events);
     }
 
     public function store(Request $request): JsonResponse

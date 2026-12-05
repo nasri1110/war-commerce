@@ -18,6 +18,10 @@ class UserController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+        ]);
+
         $query = User::query()
             ->where('role', UserRole::User->value)
             ->withCount('orders')
@@ -32,7 +36,7 @@ class UserController extends Controller
             });
         }
 
-        return $this->success($query->paginate(20));
+        return $this->paginated($query->paginate($validated['per_page'] ?? 20));
     }
 
     public function toggleCodBlock(Request $request, int $id): JsonResponse

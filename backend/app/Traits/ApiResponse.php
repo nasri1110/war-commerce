@@ -2,10 +2,31 @@
 
 namespace App\Traits;
 
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\JsonResponse;
 
 trait ApiResponse
 {
+    /**
+     * Success response for a paginated list: the paginator stays in
+     * `data` (items under `data.data`, as existing clients expect)
+     * and the page counters are mirrored into `meta.pagination` so
+     * the frontend does not have to dig them out of the paginator.
+     */
+    protected function paginated(LengthAwarePaginator $paginator, string $message = 'OK'): JsonResponse
+    {
+        return $this->success($paginator, $message, 200, [
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
+            ],
+        ]);
+    }
+
     protected function success(
         mixed $data = null,
         string $message = 'OK',

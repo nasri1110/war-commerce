@@ -25,6 +25,10 @@ class OrderController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+        ]);
+
         $query = Order::query()
             ->with(['user:id,name,email,phone', 'items', 'payment', 'warEvent:id,title'])
             ->latest('id');
@@ -41,7 +45,7 @@ class OrderController extends Controller
             $query->where('war_event_id', (int) $warEventId);
         }
 
-        return $this->success($query->paginate(15));
+        return $this->paginated($query->paginate($validated['per_page'] ?? 15));
     }
 
     public function updateStatus(Request $request, int $id): JsonResponse
