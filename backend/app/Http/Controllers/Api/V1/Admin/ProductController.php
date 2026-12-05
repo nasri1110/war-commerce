@@ -140,6 +140,37 @@ class ProductController extends Controller
             'variants.*.is_active' => ['sometimes', 'boolean'],
         ]);
 
+        // Activation guard: a product may only be switched on when it
+        // has a category and at least one image — the same rules
+        // store() enforces. Legacy orphaned products (category nulled
+        // when their category was deleted) stay editable, but cannot
+        // be re-activated until they are complete again. The check
+        // uses the effective values after this update, so supplying
+        // category/images in the same payload also passes.
+        if (array_key_exists('is_active', $validated) && filter_var($validated['is_active'], FILTER_VALIDATE_BOOLEAN)) {
+            $categoryId = $validated['category_id'] ?? $product->category_id;
+            $hasImage = isset($validated['images'])
+                || ! empty($validated['thumbnail_url'])
+                || $product->images()->exists()
+                || ! empty($product->thumbnail_url);
+
+            if ($categoryId === null || ! $hasImage) {
+                $missing = [];
+                if ($categoryId === null) {
+                    $missing[] = 'kategori';
+                }
+                if (! $hasImage) {
+                    $missing[] = 'gambar produk';
+                }
+
+                throw new ApiException(
+                    'Produk tidak dapat diaktifkan karena belum memiliki '.implode(' dan ', $missing).'. Lengkapi terlebih dahulu.',
+                    'PRODUCT_NOT_ACTIVATABLE',
+                    422,
+                );
+            }
+        }
+
         $oldSnapshot = $product->toArray();
 
         try {
