@@ -2,9 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { ShieldCheck, Trash2 } from 'lucide-react';
+import { Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
-import { PasswordInput } from '@/components/ui/Field';
+import { Badge, Button, ConfirmModal, PasswordInput, Toast } from '@/components/ui';
+import { AddressForm, type AddressFormValues } from '@/components/AddressForm';
 import { PhoneVerification } from '@/components/PhoneVerification';
 import { StoreCreditSection } from '@/components/StoreCreditSection';
 import { useAuth } from '@/context/AuthContext';
@@ -22,6 +23,12 @@ export default function ProfilePage() {
   const [err, setErr] = useState<string | null>(null);
 
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [showAddressForm, setShowAddressForm] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<number | null>(null);
+  const [addressBusy, setAddressBusy] = useState(false);
+  const [addressFeedback, setAddressFeedback] = useState<string | null>(null);
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const [addressToDelete, setAddressToDelete] = useState<UserAddress | null>(null);
 
   const loadAddresses = useCallback(async () => {
     try {
@@ -70,15 +77,67 @@ export default function ProfilePage() {
     }
   };
 
-  const handleDeleteAddress = async (id: number) => {
-    if (deletingId !== null) return;
-    setDeletingId(id);
-    setErr(null);
+  const startAddAddress = () => {
+    setAddressError(null);
+    setAddressFeedback(null);
+    setEditingAddressId(null);
+    setShowAddressForm(true);
+  };
+
+  const startEditAddress = (addr: UserAddress) => {
+    setAddressError(null);
+    setAddressFeedback(null);
+    setEditingAddressId(addr.id);
+    setShowAddressForm(true);
+  };
+
+  const cancelAddressForm = () => {
+    setShowAddressForm(false);
+    setEditingAddressId(null);
+  };
+
+  const handleSubmitAddress = async (values: AddressFormValues) => {
+    if (addressBusy) return;
+    setAddressBusy(true);
+    setAddressError(null);
+    setAddressFeedback(null);
     try {
-      await apiFetch(`/addresses/${id}`, { method: 'DELETE' });
+      if (editingAddressId !== null) {
+        await apiFetch(`/addresses/${editingAddressId}`, {
+          method: 'PUT',
+          body: JSON.stringify(values),
+        });
+        setAddressFeedback('Alamat berhasil diperbarui.');
+      } else {
+        await apiFetch('/addresses', {
+          method: 'POST',
+          body: JSON.stringify(values),
+        });
+        setAddressFeedback('Alamat berhasil ditambahkan.');
+      }
+      cancelAddressForm();
       await loadAddresses();
     } catch (e2) {
-      setErr(e2 instanceof ApiError ? e2.message : 'Gagal menghapus alamat.');
+      setAddressError(e2 instanceof ApiError ? e2.message : 'Gagal menyimpan alamat.');
+    } finally {
+      setAddressBusy(false);
+    }
+  };
+
+  const confirmDeleteAddress = async () => {
+    const target = addressToDelete;
+    if (!target || deletingId !== null) return;
+    setDeletingId(target.id);
+    setAddressError(null);
+    setAddressFeedback(null);
+    try {
+      await apiFetch(`/addresses/${target.id}`, { method: 'DELETE' });
+      if (editingAddressId === target.id) cancelAddressForm();
+      setAddressToDelete(null);
+      setAddressFeedback('Alamat berhasil dihapus.');
+      await loadAddresses();
+    } catch (e2) {
+      setAddressError(e2 instanceof ApiError ? e2.message : 'Gagal menghapus alamat.');
     } finally {
       setDeletingId(null);
     }
@@ -176,37 +235,115 @@ export default function ProfilePage() {
       </section>
 
       <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-neutral-900">Daftar Alamat Tersimpan</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-neutral-900">Daftar Alamat Tersimpan</h2>
+          {!showAddressForm && (
+            <Button size="sm" onClick={startAddAddress}>
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} /> Tambah Alamat
+            </Button>
+          )}
+        </div>
+
+        {showAddressForm && (
+          <div className="rounded-xl border border-neutral-200 bg-stone-50 p-4">
+            <h3 className="mb-3 text-sm font-semibold text-neutral-900">
+              {editingAddressId !== null ? 'Edit Alamat' : 'Tambah Alamat Baru'}
+            </h3>
+            <AddressForm
+              key={editingAddressId ?? 'new'}
+              idPrefix="profile-address"
+              initialValues={
+                editingAddressId !== null
+                  ? (() => {
+                      const addr = addresses.find((a) => a.id === editingAddressId);
+                      return addr
+                        ? {
+                            label: addr.label,
+                            recipient_name: addr.recipient_name,
+                            phone: addr.phone,
+                            province: addr.province,
+                            city: addr.city,
+                            district: addr.district,
+                            postal_code: addr.postal_code,
+                            full_address: addr.full_address,
+                            is_default: addr.is_default,
+                          }
+                        : undefined;
+                    })()
+                  : undefined
+              }
+              onSubmit={handleSubmitAddress}
+              onCancel={cancelAddressForm}
+              submitLabel={editingAddressId !== null ? 'Simpan Perubahan' : 'Simpan Alamat'}
+              busy={addressBusy}
+            />
+          </div>
+        )}
+
         {addresses.length === 0 ? (
-          <p className="text-sm text-neutral-500">Belum ada alamat tersimpan (tambahkan saat checkout).</p>
+          <p className="text-sm text-neutral-500">
+            Belum ada alamat tersimpan. Tambahkan alamat pertama Anda di sini atau saat checkout.
+          </p>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {addresses.map((addr) => (
-              <div key={addr.id} className="flex justify-between rounded border border-neutral-200 bg-stone-50 p-4">
-                <div className="text-sm">
-                  <span className="text-[10px] font-semibold text-neutral-500">
-                    {addr.label} {addr.is_default ? '• Utama' : ''}
-                  </span>
+              <div key={addr.id} className="flex justify-between gap-3 rounded border border-neutral-200 bg-stone-50 p-4">
+                <div className="min-w-0 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-semibold text-neutral-500">{addr.label}</span>
+                    {addr.is_default && <Badge tone="dark">Utama</Badge>}
+                  </div>
                   <div className="mt-0.5 font-semibold text-neutral-950">{addr.recipient_name}</div>
                   <div className="text-xs text-neutral-500">{addr.phone}</div>
                   <div className="mt-1 text-xs text-neutral-600">
-                    {addr.full_address}, {addr.district}, {addr.city}, {addr.province}
+                    {addr.full_address}, {addr.district}, {addr.city}, {addr.province} {addr.postal_code}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={deletingId === addr.id}
-                  onClick={() => handleDeleteAddress(addr.id)}
-                  className="h-fit p-1.5 text-neutral-400 hover:text-red-700 disabled:opacity-40"
-                  aria-label={`Hapus alamat ${addr.label}`}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex h-fit shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => startEditAddress(addr)}
+                    className="p-1.5 text-neutral-400 hover:text-neutral-950"
+                    aria-label={`Edit alamat ${addr.label}`}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingId === addr.id}
+                    onClick={() => setAddressToDelete(addr)}
+                    className="p-1.5 text-neutral-400 hover:text-red-700 disabled:opacity-40"
+                    aria-label={`Hapus alamat ${addr.label}`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
         )}
       </section>
+
+      <Toast
+        feedback={addressFeedback}
+        error={addressError}
+        onCloseFeedback={() => setAddressFeedback(null)}
+        onCloseError={() => setAddressError(null)}
+      />
+
+      <ConfirmModal
+        open={addressToDelete !== null}
+        title="Hapus alamat ini?"
+        description={
+          addressToDelete
+            ? `Alamat "${addressToDelete.label}" (${addressToDelete.recipient_name}) akan dihapus dari buku alamat Anda. Tindakan ini tidak bisa dibatalkan.`
+            : ''
+        }
+        confirmLabel="Ya, Hapus"
+        busy={deletingId !== null}
+        onConfirm={() => void confirmDeleteAddress()}
+        onClose={() => setAddressToDelete(null)}
+      />
     </div>
   );
 }
