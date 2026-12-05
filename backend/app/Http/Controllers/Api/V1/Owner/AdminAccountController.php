@@ -29,6 +29,13 @@ class AdminAccountController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        // Normalize before `unique` runs (stored emails are lowercased),
+        // otherwise a case-variant duplicate passes validation and fails
+        // as a 500 on the database unique index.
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],

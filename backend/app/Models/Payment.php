@@ -8,6 +8,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Payment extends Model
 {
+    /**
+     * The raw gateway payload is internal audit data (it can contain the
+     * Midtrans signature_key and full transaction details). It must never
+     * be serialized into buyer/admin API responses.
+     *
+     * @var list<string>
+     */
+    protected $hidden = ['raw_webhook_payload'];
+
     protected $fillable = [
         'order_id',
         'gateway',

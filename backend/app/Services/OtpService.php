@@ -7,6 +7,7 @@ use App\Exceptions\ApiException;
 use App\Mail\OtpMail;
 use App\Models\OtpCode;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 
@@ -59,32 +60,51 @@ class OtpService
 
     public function verify(string $email, OtpType $type, string $code): OtpCode
     {
-        $otp = OtpCode::query()
-            ->where('email', strtolower(trim($email)))
-            ->where('type', $type)
-            ->whereNull('used_at')
-            ->latest('id')
-            ->first();
+        // Lock the OTP row for the whole check-and-increment: without it,
+        // parallel guesses can all read attempts < max before any of them
+        // increments, effectively bypassing the attempt cap. The mismatch
+        // error is thrown AFTER the transaction commits — throwing inside
+        // would roll back the attempts increment and the cap would never
+        // be reached.
+        $mismatch = null;
 
-        if (! $otp) {
-            throw new ApiException('Kode OTP tidak ditemukan atau sudah digunakan.', 'OTP_INVALID', 422);
+        $otp = DB::transaction(function () use ($email, $type, $code, &$mismatch): ?OtpCode {
+            $otp = OtpCode::query()
+                ->where('email', strtolower(trim($email)))
+                ->where('type', $type)
+                ->whereNull('used_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $otp) {
+                throw new ApiException('Kode OTP tidak ditemukan atau sudah digunakan.', 'OTP_INVALID', 422);
+            }
+
+            if ($otp->expires_at->isPast()) {
+                throw new ApiException('Kode OTP sudah kedaluwarsa. Silakan kirim ulang.', 'OTP_EXPIRED', 422);
+            }
+
+            $maxAttempts = (int) config('wardrop.otp.max_attempts', 5);
+            if ($otp->attempts >= $maxAttempts) {
+                throw new ApiException('Terlalu banyak percobaan OTP salah. Silakan minta kode baru.', 'OTP_MAX_ATTEMPTS', 422);
+            }
+
+            if (! Hash::check($code, $otp->code_hash)) {
+                $otp->increment('attempts');
+                $mismatch = new ApiException('Kode OTP salah.', 'OTP_MISMATCH', 422);
+
+                return null;
+            }
+
+            $otp->update(['used_at' => now()]);
+
+            return $otp;
+        });
+
+        if ($mismatch !== null) {
+            throw $mismatch;
         }
-
-        if ($otp->expires_at->isPast()) {
-            throw new ApiException('Kode OTP sudah kedaluwarsa. Silakan kirim ulang.', 'OTP_EXPIRED', 422);
-        }
-
-        $maxAttempts = (int) config('wardrop.otp.max_attempts', 5);
-        if ($otp->attempts >= $maxAttempts) {
-            throw new ApiException('Terlalu banyak percobaan OTP salah. Silakan minta kode baru.', 'OTP_MAX_ATTEMPTS', 422);
-        }
-
-        if (! Hash::check($code, $otp->code_hash)) {
-            $otp->increment('attempts');
-            throw new ApiException('Kode OTP salah.', 'OTP_MISMATCH', 422);
-        }
-
-        $otp->update(['used_at' => now()]);
 
         return $otp;
     }

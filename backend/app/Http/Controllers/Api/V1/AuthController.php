@@ -22,6 +22,15 @@ class AuthController extends Controller
 
     public function register(Request $request): JsonResponse
     {
+        // Normalize BEFORE the unique rules run: the stored values are
+        // lowercased / 62-prefixed, so validating the raw input would let
+        // "Budi@x.com" or "62812..." slip past `unique` and then explode
+        // as a 500 on the database unique index instead of a clean 422.
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+            'phone' => $this->normalizePhone((string) $request->input('phone', '')),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'email' => ['required', 'string', 'email:rfc', 'max:150', 'unique:users,email'],
@@ -185,6 +194,13 @@ class AuthController extends Controller
     public function updateProfile(Request $request): JsonResponse
     {
         $user = $request->user();
+
+        // Same normalization-before-unique reasoning as register(): stored
+        // phones are 62-prefixed, so the unique check must see that form.
+        $request->merge([
+            'phone' => $this->normalizePhone((string) $request->input('phone', '')),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'phone' => [
@@ -217,6 +233,15 @@ class AuthController extends Controller
         }
 
         $user->update(['password' => $validated['password']]);
+
+        // Revoke every other session: a password change is exactly what a
+        // user does when a token may be stolen, so old tokens must not
+        // survive it (resetPassword already deletes all tokens). The
+        // current token stays valid so the user is not logged out.
+        $currentTokenId = $user->currentAccessToken()?->id;
+        $user->tokens()
+            ->when($currentTokenId !== null, fn ($q) => $q->where('id', '!=', $currentTokenId))
+            ->delete();
 
         return $this->success(null, 'Password berhasil diganti.');
     }

@@ -40,6 +40,15 @@ class OrderExpirationService
                 return $lockedOrder;
             }
 
+            // A forced release comes from a gateway webhook (expire/cancel/
+            // deny). It may only release orders still awaiting payment:
+            // cancelling a paid order here would restore stock for an order
+            // whose money was already received. Admin-initiated cancels do
+            // not pass $force and keep their existing behaviour.
+            if ($force && $lockedOrder->status !== OrderStatus::PendingPayment) {
+                return $lockedOrder;
+            }
+
             if ($targetStatus === OrderStatus::Expired) {
                 if ($lockedOrder->status !== OrderStatus::PendingPayment) {
                     return $lockedOrder;

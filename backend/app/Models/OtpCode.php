@@ -8,6 +8,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class OtpCode extends Model
 {
+    /** @var list<string> */
+    protected $hidden = ['code_hash'];
+
     protected $fillable = [
         'user_id',
         'email',

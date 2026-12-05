@@ -102,9 +102,19 @@ class PaymentService
             'payment_type' => $payload['payment_type'] ?? null,
         ]);
 
-        if ($verifySignature && config('wardrop.payment_driver') === 'midtrans') {
-            if (! $this->midtransGateway->verifyWebhookSignature($payload)) {
-                Log::warning('Midtrans webhook rejected: invalid signature.', ['order_id' => $orderNumber]);
+        if ($verifySignature) {
+            if (config('wardrop.payment_driver') === 'midtrans') {
+                if (! $this->midtransGateway->verifyWebhookSignature($payload)) {
+                    Log::warning('Midtrans webhook rejected: invalid signature.', ['order_id' => $orderNumber]);
+                    throw new ApiException('Invalid payment signature.', 'INVALID_SIGNATURE', 403);
+                }
+            } elseif (! app()->environment(['local', 'testing'])) {
+                // With a non-Midtrans (mock) driver there is no signature to
+                // verify, so an unsigned webhook must never be able to mark
+                // orders paid outside local/testing. A production deploy
+                // that forgot PAYMENT_DRIVER=midtrans would otherwise let
+                // any buyer settle their own order for free.
+                Log::warning('Midtrans webhook rejected: payment driver is not midtrans outside local/testing.', ['order_id' => $orderNumber]);
                 throw new ApiException('Invalid payment signature.', 'INVALID_SIGNATURE', 403);
             }
         }
@@ -124,6 +134,15 @@ class PaymentService
         }
 
         if (in_array($transactionStatus, ['cancel', 'deny'], true)) {
+            // A cancel/deny notification must only release an order that is
+            // still awaiting payment. Webhooks can arrive out of order or
+            // be replayed; without this guard a late cancel after
+            // settlement would cancel a PAID order and restore its stock
+            // (double-sell) even though the money was received.
+            if ($order->status !== OrderStatus::PendingPayment) {
+                return $order->fresh(['items', 'payment']);
+            }
+
             return $this->expirationService->releaseOrder($order->id, OrderStatus::Cancelled, $payload, force: true) ?? $order;
         }
 
