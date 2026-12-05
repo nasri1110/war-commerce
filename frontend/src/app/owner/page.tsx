@@ -2,9 +2,35 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Percent,
+  ReceiptText,
+  ScrollText,
+  ShieldCheck,
+  UserPlus,
+  Users,
+  Wallet,
+  Zap,
+} from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatDateTimeID, formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  DashboardSkeleton,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  ProgressBar,
+  StatCard,
+  Switch,
+  Tabs,
+  Toast,
+} from '@/components/ui';
 import type { AuditLogRecord, OwnerAnalytics, StoreSettings, User } from '@/types/api';
 
 type Tab = 'analytics' | 'admins' | 'audit' | 'settings';
@@ -111,252 +137,337 @@ export default function OwnerDashboardPage() {
     });
   };
 
-  if (isLoading || !user) return <div className="h-48 animate-pulse rounded-md bg-neutral-200/70" />;
+  if (isLoading || !user) return <DashboardSkeleton stats />;
+
+  const maxPaymentAmount = analytics
+    ? Math.max(0, ...analytics.payment_breakdown.map((pm) => Number(pm.total_amount)))
+    : 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-4">
-        <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-neutral-500">Eksekutif</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-950">Dashboard Owner</h1>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5 rounded-md border border-neutral-200 bg-white p-1">
-          {[
+    <div className="animate-fade-up space-y-8">
+      <PageHeader
+        eyebrow="Eksekutif"
+        title="Dashboard Owner"
+        description="Ringkasan penjualan, tim operasional, jejak audit, dan aturan toko WarDrop."
+      >
+        <Tabs
+          ariaLabel="Bagian dashboard owner"
+          active={tab}
+          onChange={setTab}
+          items={[
             { id: 'analytics', label: 'Analitik & Omzet' },
-            { id: 'admins', label: 'Kelola Admin' },
-            { id: 'audit', label: 'Audit Log' },
+            { id: 'admins', label: 'Kelola Admin', count: admins.length },
+            { id: 'audit', label: 'Audit Log', count: logs.length },
             { id: 'settings', label: 'Pengaturan Toko' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as Tab)}
-              className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
-                tab === t.id ? 'bg-neutral-950 text-white' : 'text-neutral-600 hover:text-neutral-950'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+          ]}
+        />
+      </PageHeader>
 
-      {feedback && <div className="rounded border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{feedback}</div>}
-      {error && <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+      <Toast
+        feedback={feedback}
+        error={error}
+        onCloseFeedback={() => setFeedback(null)}
+        onCloseError={() => setError(null)}
+      />
 
       {tab === 'analytics' && analytics && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-md border border-neutral-200 bg-white p-5">
-              <div className="text-xs text-neutral-500">Omzet Terkonfirmasi</div>
-              <div className="mt-1.5 text-2xl font-bold tabular-nums text-neutral-950">
-                {formatRupiah(analytics.summary.paid_revenue)}
-              </div>
-            </div>
-            <div className="rounded-md border border-neutral-200 bg-white p-5">
-              <div className="text-xs text-neutral-500">Order Lunas / Total</div>
-              <div className="mt-1.5 text-2xl font-bold tabular-nums text-neutral-950">
-                {analytics.summary.paid_orders} / {analytics.summary.total_orders}
-              </div>
-            </div>
-            <div className="rounded-md border border-neutral-200 bg-white p-5">
-              <div className="text-xs text-neutral-500">Conversion Rate</div>
-              <div className="mt-1.5 text-2xl font-bold tabular-nums text-neutral-950">
-                {analytics.summary.conversion_rate_percent}%
-              </div>
-            </div>
-            <div className="rounded-md border border-neutral-200 bg-white p-5">
-              <div className="text-xs text-neutral-500">Customer Terdaftar</div>
-              <div className="mt-1.5 text-2xl font-bold tabular-nums text-neutral-950">
-                {analytics.summary.registered_customers}
-              </div>
-            </div>
+            <StatCard
+              dark
+              icon={Wallet}
+              label="Omzet Terkonfirmasi"
+              value={formatRupiah(analytics.summary.paid_revenue)}
+              sublabel={`${formatRupiah(analytics.summary.pending_revenue)} menunggu pembayaran`}
+            />
+            <StatCard
+              icon={ReceiptText}
+              label="Order Lunas / Total"
+              value={`${analytics.summary.paid_orders} / ${analytics.summary.total_orders}`}
+              sublabel={`${analytics.summary.expired_orders} kedaluwarsa • ${analytics.summary.cancelled_orders} dibatalkan`}
+            />
+            <StatCard
+              icon={Percent}
+              label="Conversion Rate"
+              value={`${analytics.summary.conversion_rate_percent}%`}
+              sublabel="Order lunas dari seluruh order masuk"
+            />
+            <StatCard
+              icon={Users}
+              label="Customer Terdaftar"
+              value={`${analytics.summary.registered_customers}`}
+              sublabel="Akun pembeli terverifikasi di WarDrop"
+            />
           </div>
 
-          <div className="grid gap-6 md:grid-cols-2">
-            <div className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-neutral-950">Breakdown Metode Pembayaran</h2>
-              {analytics.payment_breakdown.length === 0 ? (
-                <p className="text-sm text-neutral-500">Belum ada transaksi lunas.</p>
-              ) : (
-                analytics.payment_breakdown.map((pm) => (
-                  <div key={pm.payment_method} className="flex flex-wrap justify-between gap-2 rounded border border-neutral-200 bg-stone-50 p-3 text-sm">
-                    <span className="font-semibold uppercase text-neutral-900">{pm.payment_method}</span>
-                    <span className="tabular-nums text-neutral-700">
-                      {pm.total_orders} order • <strong className="text-neutral-950">{formatRupiah(Number(pm.total_amount))}</strong>
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
+          <div className="grid items-start gap-6 md:grid-cols-2">
+            <Card>
+              <CardHeader
+                eyebrow="Pembayaran"
+                title="Breakdown Metode Pembayaran"
+                description="Kontribusi tiap metode terhadap omzet lunas."
+              />
+              <div className="space-y-3 px-5 pb-6 pt-5 sm:px-6">
+                {analytics.payment_breakdown.length === 0 ? (
+                  <EmptyState
+                    icon={Wallet}
+                    title="Belum ada transaksi lunas"
+                    description="Begitu order pertama lunas, rincian per metode pembayaran tampil di sini."
+                    className="py-8"
+                  />
+                ) : (
+                  analytics.payment_breakdown.map((pm) => {
+                    const share = maxPaymentAmount > 0 ? Math.round((Number(pm.total_amount) / maxPaymentAmount) * 100) : 0;
+                    return (
+                      <div key={pm.payment_method} className="rounded-2xl border border-neutral-100 bg-stone-50/80 px-4 py-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-display text-sm font-semibold uppercase tracking-wide text-neutral-950">
+                            {pm.payment_method}
+                          </span>
+                          <span className="text-xs tabular-nums text-neutral-500">
+                            {pm.total_orders} order •{' '}
+                            <strong className="font-semibold text-neutral-950">{formatRupiah(Number(pm.total_amount))}</strong>
+                          </span>
+                        </div>
+                        <ProgressBar pct={share} tone="brass" className="mt-3" />
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </Card>
 
-            <div className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-neutral-950">Penyerapan Stok Rilis</h2>
-              {analytics.war_events.map((ev) => (
-                <div key={ev.id} className="rounded border border-neutral-200 bg-stone-50 p-3 text-sm">
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <span className="font-medium text-neutral-950">{ev.title}</span>
-                    <span className="text-[11px] font-semibold uppercase text-neutral-500">{ev.status}</span>
-                  </div>
-                  <div className="mt-1 text-xs text-neutral-500">
-                    Sisa stok: {ev.total_remaining_stock} / {ev.total_allocated_stock}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <Card>
+              <CardHeader
+                eyebrow="Rilis Terbatas"
+                title="Penyerapan Stok Rilis"
+                description="Sisa kuota stok pada setiap event rilis."
+              />
+              <div className="space-y-3 px-5 pb-6 pt-5 sm:px-6">
+                {analytics.war_events.length === 0 ? (
+                  <EmptyState
+                    icon={Zap}
+                    title="Belum ada event rilis"
+                    description="Event rilis yang dijadwalkan admin akan terpantau penyerapan stoknya di sini."
+                    className="py-8"
+                  />
+                ) : (
+                  analytics.war_events.map((ev) => {
+                    const pct =
+                      ev.total_allocated_stock > 0
+                        ? Math.round((ev.total_remaining_stock / ev.total_allocated_stock) * 100)
+                        : 0;
+                    return (
+                      <div key={ev.id} className="rounded-2xl border border-neutral-100 bg-stone-50/80 px-4 py-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-neutral-950">{ev.title}</span>
+                          <Badge tone={ev.status === 'active' ? 'success' : ev.status === 'scheduled' ? 'info' : 'neutral'}>
+                            {ev.status}
+                          </Badge>
+                        </div>
+                        <div className="mt-2.5 flex items-center gap-3">
+                          <ProgressBar pct={pct} tone={pct <= 15 ? 'danger' : 'dark'} className="flex-1" />
+                          <span className="text-[11px] font-medium tabular-nums text-neutral-500">
+                            Sisa {ev.total_remaining_stock} / {ev.total_allocated_stock} ({pct}%)
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </Card>
           </div>
         </div>
       )}
 
       {tab === 'admins' && (
-        <div className="grid gap-6 md:grid-cols-3">
-          <form onSubmit={handleCreateAdmin} className="h-fit rounded-md border border-neutral-200 bg-white p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-neutral-950">Buat Akun Admin Baru</h2>
-            <input
-              required
-              placeholder="Nama Staf Admin"
-              value={newAdmin.name}
-              onChange={(e) => setNewAdmin({ ...newAdmin, name: e.target.value })}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-            <input
-              type="email"
-              required
-              placeholder="Email"
-              value={newAdmin.email}
-              onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-            <input
-              required
-              placeholder="No. Telepon"
-              value={newAdmin.phone}
-              onChange={(e) => setNewAdmin({ ...newAdmin, phone: e.target.value })}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-            <input
-              type="password"
-              required
-              placeholder="Password (min 8 char + angka + kapital)"
-              value={newAdmin.password}
-              onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-            <button type="submit" disabled={busy} className="w-full rounded bg-neutral-950 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
-              {busy ? 'Menyimpan...' : 'Tambah Admin'}
-            </button>
-          </form>
+        <div className="grid items-start gap-6 md:grid-cols-3">
+          <Card className="md:sticky md:top-24">
+            <CardHeader eyebrow="Tim Operasional" title="Buat Akun Admin Baru" description="Admin mengelola pesanan, produk, dan rilis." />
+            <form onSubmit={handleCreateAdmin} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
+              <Field label="Nama Staf Admin">
+                <Input
+                  required
+                  placeholder="Nama lengkap staf"
+                  value={newAdmin.name}
+                  onChange={(e) => setNewAdmin({ ...newAdmin, name: e.target.value })}
+                />
+              </Field>
+              <Field label="Email">
+                <Input
+                  type="email"
+                  required
+                  placeholder="admin@wardrop.id"
+                  value={newAdmin.email}
+                  onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })}
+                />
+              </Field>
+              <Field label="No. Telepon">
+                <Input
+                  required
+                  placeholder="08xxxxxxxxxx"
+                  value={newAdmin.phone}
+                  onChange={(e) => setNewAdmin({ ...newAdmin, phone: e.target.value })}
+                  className="tabular-nums"
+                />
+              </Field>
+              <Field label="Password" hint="Minimal 8 karakter, mengandung angka dan huruf kapital.">
+                <Input
+                  type="password"
+                  required
+                  placeholder="Password (min 8 char + angka + kapital)"
+                  value={newAdmin.password}
+                  onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })}
+                />
+              </Field>
+              <Button type="submit" disabled={busy} className="w-full">
+                <UserPlus className="h-4 w-4" strokeWidth={2} />
+                {busy ? 'Menyimpan...' : 'Tambah Admin'}
+              </Button>
+            </form>
+          </Card>
 
-          <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white md:col-span-2">
-            {admins.map((adm) => (
-              <div key={adm.id} className="flex items-center justify-between p-4">
-                <div>
-                  <div className="font-semibold text-neutral-950">{adm.name}</div>
-                  <div className="text-xs text-neutral-500">
-                    {adm.email} • {adm.phone}
+          <Card className="md:col-span-2">
+            <CardHeader eyebrow="Akses" title="Daftar Admin" description={`${admins.length} akun admin terdaftar.`} />
+            <div className="mt-5 divide-y divide-neutral-100 border-t border-neutral-100">
+              {admins.length === 0 && (
+                <EmptyState
+                  icon={ShieldCheck}
+                  title="Belum ada admin"
+                  description="Buat akun admin pertama lewat formulir di samping untuk membagi tugas operasional."
+                />
+              )}
+              {admins.map((adm) => (
+                <div key={adm.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-display text-xs font-semibold uppercase text-brass-300">
+                      {adm.name.slice(0, 2)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate font-semibold text-neutral-950">{adm.name}</span>
+                        <Badge tone={adm.is_active ? 'success' : 'neutral'}>{adm.is_active ? 'Aktif' : 'Nonaktif'}</Badge>
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-neutral-500">
+                        {adm.email} • <span className="tabular-nums">{adm.phone}</span>
+                      </div>
+                    </div>
                   </div>
+                  <Button
+                    size="sm"
+                    variant={adm.is_active ? 'dangerSoft' : 'successSoft'}
+                    onClick={() => handleToggleAdmin(adm.id)}
+                    disabled={busy}
+                  >
+                    {adm.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                  </Button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleToggleAdmin(adm.id)}
-                  disabled={busy}
-                  className={`rounded border px-3 py-1.5 text-xs font-medium ${
-                    adm.is_active ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  }`}
-                >
-                  {adm.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-                </button>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </Card>
         </div>
       )}
 
       {tab === 'audit' && (
-        <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 bg-white">
-          {logs.map((log) => (
-            <div key={log.id} className="p-4 text-xs">
-              <div className="flex flex-wrap justify-between gap-2">
-                <span className="font-mono font-semibold text-neutral-950">{log.action}</span>
-                <span className="text-neutral-500">{formatDateTimeID(log.created_at)}</span>
+        <Card>
+          <CardHeader
+            eyebrow="Jejak Aktivitas"
+            title="Audit Log"
+            description="Rekam tindakan admin & owner untuk keperluan penelusuran."
+          />
+          <div className="mt-5 divide-y divide-neutral-100 border-t border-neutral-100">
+            {logs.length === 0 && (
+              <EmptyState
+                icon={ScrollText}
+                title="Belum ada aktivitas tercatat"
+                description="Setiap tindakan penting di panel akan terekam di sini."
+              />
+            )}
+            {logs.map((log) => (
+              <div key={log.id} className="px-5 py-4 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center rounded-lg border border-neutral-200 bg-stone-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-neutral-900">
+                    {log.action}
+                  </span>
+                  <span className="text-xs tabular-nums text-neutral-500">{formatDateTimeID(log.created_at)}</span>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-neutral-600">
+                  Actor: <span className="font-medium text-neutral-900">{log.actor ? `${log.actor.name} (${log.actor.role})` : 'System'}</span>
+                  {' • '}Subject: <span className="font-mono">{log.subject_type} #{log.subject_id || '-'}</span>
+                  {' • '}IP: <span className="font-mono">{log.ip_address || '-'}</span>
+                </p>
               </div>
-              <div className="mt-1 text-neutral-600">
-                Actor: {log.actor ? `${log.actor.name} (${log.actor.role})` : 'System'} • Subject: {log.subject_type} #
-                {log.subject_id || '-'} • IP: {log.ip_address || '-'}
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </Card>
       )}
 
       {tab === 'settings' && settings && (
-        <form onSubmit={handleSaveSettings} className="max-w-xl rounded-md border border-neutral-200 bg-white p-6 space-y-4">
-          <h2 className="text-sm font-semibold text-neutral-950">Konfigurasi Aturan Toko & Rilis</h2>
+        <Card className="max-w-2xl">
+          <CardHeader
+            eyebrow="Konfigurasi"
+            title="Aturan Toko & Rilis"
+            description="Batas pembayaran, kebijakan COD, dan tarif dasar yang berlaku di seluruh WarDrop."
+          />
+          <form onSubmit={handleSaveSettings} className="space-y-5 px-5 pb-6 pt-5 sm:px-6">
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Batas Waktu Bayar QRIS/VA (Menit)" hint="Order kedaluwarsa otomatis setelah batas ini.">
+                <Input
+                  type="number"
+                  value={settings.payment_timeout_minutes}
+                  onChange={(e) => setSettings({ ...settings, payment_timeout_minutes: Number(e.target.value) })}
+                  className="tabular-nums"
+                />
+              </Field>
+              <Field label="Maksimal Nominal COD (Rupiah)" hint="Order di atas nominal ini tidak bisa COD.">
+                <Input
+                  type="number"
+                  value={settings.cod_max_amount}
+                  onChange={(e) => setSettings({ ...settings, cod_max_amount: Number(e.target.value) })}
+                  className="tabular-nums"
+                />
+              </Field>
+              <Field label="Biaya Layanan VA Flat (Rupiah)">
+                <Input
+                  type="number"
+                  value={settings.service_fee_va_flat}
+                  onChange={(e) => setSettings({ ...settings, service_fee_va_flat: Number(e.target.value) })}
+                  className="tabular-nums"
+                />
+              </Field>
+              <Field label="Tarif Dasar Ongkir per Kg (Rupiah)">
+                <Input
+                  type="number"
+                  value={settings.default_shipping_flat_rate}
+                  onChange={(e) => setSettings({ ...settings, default_shipping_flat_rate: Number(e.target.value) })}
+                  className="tabular-nums"
+                />
+              </Field>
+            </div>
 
-          <label className="block text-xs text-neutral-600">
-            Batas Waktu Bayar QRIS/VA (Menit)
-            <input
-              type="number"
-              value={settings.payment_timeout_minutes}
-              onChange={(e) => setSettings({ ...settings, payment_timeout_minutes: Number(e.target.value) })}
-              className="mt-1 w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-          </label>
-
-          <label className="block text-xs text-neutral-600">
-            Maksimal Nominal COD (Rupiah)
-            <input
-              type="number"
-              value={settings.cod_max_amount}
-              onChange={(e) => setSettings({ ...settings, cod_max_amount: Number(e.target.value) })}
-              className="mt-1 w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-          </label>
-
-          <label className="block text-xs text-neutral-600">
-            Biaya Layanan VA Flat (Rupiah)
-            <input
-              type="number"
-              value={settings.service_fee_va_flat}
-              onChange={(e) => setSettings({ ...settings, service_fee_va_flat: Number(e.target.value) })}
-              className="mt-1 w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-          </label>
-
-          <label className="block text-xs text-neutral-600">
-            Tarif Dasar Ongkir per Kg (Rupiah)
-            <input
-              type="number"
-              value={settings.default_shipping_flat_rate}
-              onChange={(e) => setSettings({ ...settings, default_shipping_flat_rate: Number(e.target.value) })}
-              className="mt-1 w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-            />
-          </label>
-
-          <div className="space-y-2 text-sm text-neutral-700">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+            <div className="space-y-3">
+              <Switch
                 checked={settings.cod_enabled_global}
-                onChange={(e) => setSettings({ ...settings, cod_enabled_global: e.target.checked })}
+                onChange={(checked) => setSettings({ ...settings, cod_enabled_global: checked })}
+                label="Aktifkan metode COD secara global"
+                description="Pembeli dapat membayar di tempat untuk order reguler."
               />
-              Aktifkan metode COD secara global
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Switch
                 checked={settings.cod_allowed_during_war}
-                onChange={(e) => setSettings({ ...settings, cod_allowed_during_war: e.target.checked })}
+                onChange={(checked) => setSettings({ ...settings, cod_allowed_during_war: checked })}
+                label="Izinkan COD saat Rilis Terbatas"
+                description="Berlaku bila event rilis juga mengizinkan COD."
               />
-              Izinkan COD saat sesi Rilis Terbatas (jika event mengizinkan)
-            </label>
-          </div>
+            </div>
 
-          <button type="submit" disabled={busy} className="rounded bg-neutral-950 px-5 py-2.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50">
-            {busy ? 'Menyimpan...' : 'Simpan Pengaturan'}
-          </button>
-        </form>
+            <div className="flex justify-end border-t border-neutral-100 pt-5">
+              <Button type="submit" disabled={busy}>
+                {busy ? 'Menyimpan...' : 'Simpan Pengaturan'}
+              </Button>
+            </div>
+          </form>
+        </Card>
       )}
     </div>
   );
