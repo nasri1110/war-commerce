@@ -399,6 +399,27 @@ class WarCommerceTest extends TestCase
         $this->getJson('/api/v1/products/cache-hoodie')
             ->assertStatus(200)
             ->assertJsonPath('data.name', 'Cache Hoodie');
+
+        // War events: nested items must stay a JSON list after a cache hit,
+        // otherwise the frontend crashes with "event.items.map is not a function".
+        $warEvent = WarEvent::create([
+            'title' => 'Cache Drop', 'slug' => 'cache-drop',
+            'start_at' => now()->subMinutes(5), 'end_at' => now()->addHour(),
+            'allow_cod' => false, 'payment_timeout_minutes' => 15,
+            'status' => WarEventStatus::Active,
+        ]);
+        $warEvent->items()->create([
+            'product_variant_id' => $product->variants()->firstOrFail()->id,
+            'war_price' => 100000, 'allocated_stock' => 5,
+            'remaining_stock' => 5, 'max_qty_per_user' => 1,
+        ]);
+
+        $this->getJson('/api/v1/war-events')->assertStatus(200);
+        $warSecond = $this->getJson('/api/v1/war-events');
+        $warSecond->assertStatus(200);
+        $items = $warSecond->json('data.0.items');
+        $this->assertIsArray($items);
+        $this->assertSame(100000, $items[0]['war_price']);
     }
 
     public function test_gateway_charge_failure_after_commit_restores_stock_and_cancels_order(): void

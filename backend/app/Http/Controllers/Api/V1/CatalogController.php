@@ -121,7 +121,7 @@ class CatalogController extends Controller
                         'thumbnail_url' => $item->productVariant->product->thumbnail_url,
                     ],
                 ],
-            ])->values(),
+            ])->values()->all(),
         ];
     }
 }
