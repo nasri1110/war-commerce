@@ -11,7 +11,15 @@ function apiOrigin(): string | null {
   }
 }
 
-const connectSrc = ["'self'", apiOrigin(), 'https://challenges.cloudflare.com']
+const isDev = process.env.NODE_ENV !== 'production';
+
+const connectSrc = [
+  "'self'",
+  apiOrigin(),
+  'https://challenges.cloudflare.com',
+  // HMR dev server memakai websocket; production tidak membutuhkannya.
+  ...(isDev ? ['ws:', 'wss:'] : []),
+]
   .filter((value): value is string => Boolean(value))
   .join(' ');
 
@@ -19,10 +27,12 @@ const connectSrc = ["'self'", apiOrigin(), 'https://challenges.cloudflare.com']
 // (+ Turnstile), tanpa eval; gambar boleh https karena thumbnail
 // produk dapat berupa URL eksternal yang diisi admin; objek & framing
 // dimatikan. 'unsafe-inline' untuk script/style dibutuhkan runtime
-// Next.js dan Tailwind.
+// Next.js dan Tailwind. Khusus development, react-refresh/HMR Next.js
+// memakai eval, jadi 'unsafe-eval' hanya ditambahkan di dev —
+// production tetap ketat tanpa eval.
 const contentSecurityPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
