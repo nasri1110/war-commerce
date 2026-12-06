@@ -11,6 +11,10 @@ git pull
 
 echo "==> [2/6] docker compose up -d --build"
 docker compose up -d --build
+# Frontend memakai volume mount: perubahan file (mis. next.config.ts)
+# tidak membuat container ter-recreate otomatis, jadi paksa recreate
+# agar dev server membaca konfigurasi terbaru.
+docker compose up -d --force-recreate frontend
 
 echo "==> [3/6] migrate"
 docker compose exec backend php artisan migrate --force
