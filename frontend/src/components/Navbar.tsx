@@ -35,6 +35,9 @@ export function Navbar() {
             <Link href="/" className={navLinkClass('/')}>
               Katalog & Rilis
             </Link>
+            <Link href="/produk" className={navLinkClass('/produk')}>
+              Produk
+            </Link>
             {user && (
               <Link href="/orders" className={navLinkClass('/orders')}>
                 Pesanan
@@ -125,6 +128,9 @@ export function Navbar() {
         <div className="flex items-center gap-4 border-t border-neutral-100 bg-stone-50 px-4 py-1.5 text-xs lg:hidden">
           <Link href="/" className={navLinkClass('/')}>
             Rilis
+          </Link>
+          <Link href="/produk" className={navLinkClass('/produk')}>
+            Produk
           </Link>
           <Link href="/orders" className={navLinkClass('/orders')}>
             Pesanan

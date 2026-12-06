@@ -8,6 +8,7 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { CountdownTimer } from '@/components/CountdownTimer';
+import { ProductCard } from '@/components/ProductCard';
 import { WishlistButton } from '@/components/WishlistButton';
 import { ProductCardCarousel } from '@/components/ui/ProductCardCarousel';
 import type { Product, WarEvent, WarEventItem } from '@/types/api';
@@ -31,7 +32,9 @@ export default function HomePage() {
     try {
       const [warRes, prodRes] = await Promise.all([
         apiFetch<WarEvent[]>('/war-events'),
-        apiFetch<{ data: Product[] }>('/products'),
+        // Landing adalah etalase: cukup 8 produk terbaru; katalog
+        // lengkap ada di halaman /produk.
+        apiFetch<{ data: Product[] }>('/products?per_page=8'),
       ]);
       setWarEvents(warRes.data);
       setServerTime(warRes.meta.server_time);
@@ -317,73 +320,27 @@ export default function HomePage() {
         )}
 
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {products.map((product) => {
-            const minPrice = product.variants.length
-              ? Math.min(...product.variants.map((v) => v.price))
-              : 0;
-            const totalStock = product.variants.reduce((sum, v) => sum + v.stock_regular, 0);
-            const firstAvailable = product.variants.find((v) => v.is_active && v.stock_regular > 0);
-            const addingThis = firstAvailable ? busyVariantId === firstAvailable.id : false;
-
-            return (
-              <div
-                key={product.id}
-                className="group flex flex-col justify-between rounded-md border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-400"
-              >
-                <div>
-                  <Link href={`/products/${product.slug}`} className="relative block aspect-[4/3] overflow-hidden rounded bg-neutral-100">
-                    <ProductCardCarousel
-                      images={product.images}
-                      fallbackSrc={product.thumbnail_url}
-                      alt={product.name}
-                      sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                      className="transition-transform duration-500 group-hover:scale-[1.03]"
-                    />
-                  </Link>
-                  <div className="mt-4">
-                    {product.category && (
-                      <span className="text-[11px] font-medium text-neutral-500">
-                        {product.category.name}
-                      </span>
-                    )}
-                    <Link href={`/products/${product.slug}`}>
-                      <h3 className="mt-0.5 font-semibold text-neutral-950 group-hover:underline">{product.name}</h3>
-                    </Link>
-                    <p className="mt-1 line-clamp-2 text-xs text-neutral-500">{product.description}</p>
-                  </div>
-                </div>
-
-                <div className="mt-5 flex items-center justify-between border-t border-neutral-100 pt-3.5">
-                  <div>
-                    <div className="text-sm font-bold tabular-nums text-neutral-950">{formatRupiah(minPrice)}</div>
-                    <div className="text-[11px] text-neutral-500">Stok: {totalStock}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <WishlistButton
-                      productId={product.id}
-                      productName={product.name}
-                      onError={(text) => setFeedback({ type: 'err', text })}
-                    />
-                    <Link
-                      href={`/products/${product.slug}`}
-                      className="rounded border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-900 hover:text-neutral-950"
-                    >
-                      Detail
-                    </Link>
-                    <button
-                      type="button"
-                      disabled={totalStock <= 0 || addingThis}
-                      onClick={() => handleAddRegular(product)}
-                      className="inline-flex items-center justify-center gap-1.5 rounded bg-neutral-950 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> {addingThis ? 'Menambah...' : 'Tas'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {products.map((product) => (
+            <ProductCard
+              key={product.id}
+              product={product}
+              busyVariantId={busyVariantId}
+              onAdd={handleAddRegular}
+              onError={(text) => setFeedback({ type: 'err', text })}
+            />
+          ))}
         </div>
+
+        {products.length > 0 && (
+          <div className="flex justify-center pt-2">
+            <Link
+              href="/produk"
+              className="inline-flex items-center gap-2 rounded-md border border-neutral-300 bg-white px-5 py-2.5 text-sm font-semibold text-neutral-900 transition-colors hover:border-neutral-950"
+            >
+              Lihat Semua Produk <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        )}
       </section>
     </div>
   );
