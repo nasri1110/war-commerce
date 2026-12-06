@@ -17,7 +17,15 @@ diverifikasi dari repo** — centang satu per satu saat deploy ke VPS.
 - [ ] `MIDTRANS_SERVER_KEY` production (bukan sandbox), `MIDTRANS_IS_PRODUCTION=true`.
 - [ ] `TURNSTILE_SECRET_KEY` diisi + `NEXT_PUBLIC_TURNSTILE_SITE_KEY` di frontend.
 - [ ] SMTP asli untuk OTP email (dev memakai mailpit).
-- [ ] `SANCTUM_TOKEN_EXPIRATION_MINUTES` sesuai kebijakan (default 43200 = 30 hari).
+- [ ] Masa berlaku token sesuai kebijakan: `SANCTUM_ACCESS_TOKEN_EXPIRATION_MINUTES`
+      (default 60 = 1 jam) dan `SANCTUM_REFRESH_TOKEN_EXPIRATION_MINUTES`
+      (default 43200 = 30 hari). Pola token enterprise: access token
+      berumur pendek (ability `api:access`), refresh token berumur
+      panjang (ability `token:refresh` saja) yang dirotasi setiap
+      dipakai di `POST /auth/refresh`; pemakaian ulang refresh token
+      lama mencabut semua token pengguna (reuse detection). Env lama
+      `SANCTUM_TOKEN_EXPIRATION_MINUTES` masih dihormati sebagai
+      fallback masa berlaku refresh token.
 - [ ] `CORS_ALLOWED_ORIGINS` hanya domain frontend production.
 - [ ] `SANCTUM_STATEFUL_DOMAINS` hanya domain production.
 - [ ] Password PostgreSQL & Redis kuat dan unik (bukan contoh di .env.example).
@@ -57,6 +65,9 @@ diverifikasi dari repo** — centang satu per satu saat deploy ke VPS.
 
 - [ ] Uptime probe eksternal ke `/up` dan halaman utama.
 - [ ] Pantau log `auth.login_failed` / `auth.otp_verify_failed` (lonjakan = serangan).
+- [ ] Pantau log `auth.refresh_reuse_detected` (refresh token lama dipakai
+      ulang = indikasi pencurian token; semua sesi pengguna sudah
+      dicabut otomatis saat kejadian).
 - [ ] Alert disk penuh, queue menumpuk, sertifikat TLS < 30 hari.
 - [ ] Review audit log owner secara berkala (aksi admin, refund, perubahan settings).
 

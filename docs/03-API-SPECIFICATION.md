@@ -19,12 +19,13 @@ Seluruh respons menggunakan format JSON konsisten:
 | Method | Endpoint | Auth | Deskripsi |
 | :--- | :--- | :---: | :--- |
 | `POST` | `/auth/register` | Public | Daftar user baru + kirim OTP 6-digit ke email |
-| `POST` | `/auth/verify-otp` | Public | Verifikasi OTP registrasi & terbitkan token login |
+| `POST` | `/auth/verify-otp` | Public | Verifikasi OTP registrasi & terbitkan pasangan token login |
 | `POST` | `/auth/resend-otp` | Public | Kirim ulang OTP (cooldown 60 detik) |
-| `POST` | `/auth/login` | Public | Login (rate limit) → kembalikan Sanctum Bearer Token + user |
+| `POST` | `/auth/login` | Public | Login (rate limit) → kembalikan pasangan token (access 60 menit + refresh 30 hari) + user |
+| `POST` | `/auth/refresh` | Refresh token | Tukar refresh token dengan pasangan token baru (rotasi; pemakaian ulang token lama mencabut semua token) |
 | `POST` | `/auth/forgot-password` | Public | Kirim OTP reset password ke email |
 | `POST` | `/auth/reset-password` | Public | Reset password pakai email + OTP + password baru |
-| `POST` | `/auth/logout` | Bearer | Cabut token aktif saat ini |
+| `POST` | `/auth/logout` | Bearer | Cabut pasangan token sesi saat ini (access + refresh) |
 | `POST` | `/auth/logout-all` | Bearer | Cabut seluruh token user di semua perangkat |
 | `GET` | `/me` | Bearer | Ambil data user & role saat ini |
 | `PUT` | `/me` | Bearer | Perbarui nama & nomor telepon |
