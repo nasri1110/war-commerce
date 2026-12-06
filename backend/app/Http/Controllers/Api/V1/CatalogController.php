@@ -78,7 +78,7 @@ class CatalogController extends Controller
         // end_at. The close-finished command also flips their status to
         // Ended so admin lists and reports stay truthful.
         $events = Cache::remember('catalog:war-events', now()->addSeconds(10), fn () => WarEvent::query()
-            ->with(['items.productVariant.product'])
+            ->with(['items.productVariant.product.images'])
             ->whereIn('status', [WarEventStatus::Active->value, WarEventStatus::Scheduled->value])
             ->where('end_at', '>', now())
             ->orderBy('start_at')
@@ -95,7 +95,7 @@ class CatalogController extends Controller
         // re-validates against the database under row locks.
         $event = Cache::remember("catalog:war-event:{$slug}", now()->addSeconds(5), fn () => $this->serializeWarEvent(
             WarEvent::query()
-                ->with(['items.productVariant.product'])
+                ->with(['items.productVariant.product.images'])
                 ->where('slug', $slug)
                 ->where('status', '!=', WarEventStatus::Draft->value)
                 ->firstOrFail()
@@ -136,6 +136,15 @@ class CatalogController extends Controller
                         'name' => $item->productVariant->product->name,
                         'slug' => $item->productVariant->product->slug,
                         'thumbnail_url' => $item->productVariant->product->thumbnail_url,
+                        // Galeri lengkap (terurut) agar kartu rilis di
+                        // landing bisa menampilkan slider foto; field
+                        // tambahan, bentuk respons lama tidak berubah.
+                        'images' => $item->productVariant->product->images
+                            ->map(fn ($image): array => [
+                                'id' => $image->id,
+                                'url' => $image->url,
+                                'sort_order' => $image->sort_order,
+                            ])->values()->all(),
                     ],
                 ],
             ])->values()->all(),

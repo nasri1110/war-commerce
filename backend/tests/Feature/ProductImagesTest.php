@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Enums\WarEventStatus;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Models\WarEvent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -184,5 +186,43 @@ class ProductImagesTest extends TestCase
             ->assertStatus(200)
             ->assertJsonCount(3, 'data.images')
             ->assertJsonPath('data.images.0.url', 'https://example.com/gambar-1.jpg');
+    }
+
+    public function test_public_war_events_include_product_gallery_for_card_slider(): void
+    {
+        $admin = $this->admin();
+        $category = Category::create(['name' => 'Streetwear', 'slug' => 'streetwear']);
+
+        $created = $this->actingAs($admin)->postJson(
+            '/api/v1/admin/products',
+            $this->validProductPayload($category),
+        )->assertStatus(201);
+
+        $product = Product::findOrFail($created->json('data.id'));
+        $variant = $product->variants()->firstOrFail();
+
+        $event = WarEvent::create([
+            'title' => 'Drop Galeri', 'slug' => 'drop-galeri',
+            'start_at' => now()->subMinutes(5), 'end_at' => now()->addHour(),
+            'allow_cod' => false, 'payment_timeout_minutes' => 15,
+            'status' => WarEventStatus::Active,
+        ]);
+        $event->items()->create([
+            'product_variant_id' => $variant->id,
+            'war_price' => 150000, 'allocated_stock' => 5,
+            'remaining_stock' => 5, 'max_qty_per_user' => 1,
+        ]);
+
+        $this->getJson('/api/v1/war-events')
+            ->assertStatus(200)
+            ->assertJsonCount(3, 'data.0.items.0.product_variant.product.images')
+            ->assertJsonPath('data.0.items.0.product_variant.product.images.0.url', 'https://example.com/gambar-1.jpg')
+            ->assertJsonPath('data.0.items.0.product_variant.product.images.2.url', 'https://example.com/gambar-3.jpg')
+            ->assertJsonPath('data.0.items.0.product_variant.product.thumbnail_url', 'https://example.com/gambar-1.jpg');
+
+        $this->getJson('/api/v1/war-events/drop-galeri')
+            ->assertStatus(200)
+            ->assertJsonCount(3, 'data.items.0.product_variant.product.images')
+            ->assertJsonPath('data.items.0.product_variant.product.images.1.sort_order', 1);
     }
 }
