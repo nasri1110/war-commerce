@@ -29,6 +29,14 @@ body {
   background: transparent;
 }
 
+/* Sembunyikan scrollbar untuk area geser (carousel foto kartu produk). */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Fokus keyboard yang jelas dan konsisten di seluruh panel. */
 :focus-visible {
   outline: 2px solid #111111;

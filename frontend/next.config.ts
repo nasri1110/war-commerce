@@ -34,7 +34,10 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
+  // Origin API ikut diizinkan agar foto unggahan admin dari storage
+  // backend (http://localhost:8000/storage/... di dev) tidak terblokir;
+  // di production origin itu https dan sudah tercakup 'https:'.
+  `img-src 'self' data: blob: https:${apiOrigin() ? ` ${apiOrigin()}` : ''}`,
   "font-src 'self' data:",
   `connect-src ${connectSrc}`,
   'frame-src https://challenges.cloudflare.com',

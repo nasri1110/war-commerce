@@ -9,7 +9,7 @@ import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { WishlistButton } from '@/components/WishlistButton';
-import { ProductImage } from '@/components/ui/ProductImage';
+import { ProductCardCarousel } from '@/components/ui/ProductCardCarousel';
 import type { Product, WarEvent, WarEventItem } from '@/types/api';
 
 export default function HomePage() {
@@ -200,8 +200,9 @@ export default function HomePage() {
                 >
                   <div>
                     <div className="relative mb-4 aspect-[4/3] overflow-hidden rounded bg-neutral-100">
-                      <ProductImage
-                        src={item.product_variant.product.thumbnail_url}
+                      <ProductCardCarousel
+                        images={item.product_variant.product.images}
+                        fallbackSrc={item.product_variant.product.thumbnail_url}
                         alt={item.product_variant.product.name}
                         sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
                         className="transition-transform duration-500 group-hover:scale-[1.03]"
@@ -331,8 +332,9 @@ export default function HomePage() {
               >
                 <div>
                   <Link href={`/products/${product.slug}`} className="relative block aspect-[4/3] overflow-hidden rounded bg-neutral-100">
-                    <ProductImage
-                      src={product.thumbnail_url}
+                    <ProductCardCarousel
+                      images={product.images}
+                      fallbackSrc={product.thumbnail_url}
                       alt={product.name}
                       sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
                       className="transition-transform duration-500 group-hover:scale-[1.03]"

@@ -10,3 +10,4 @@ export { PageHeader, Tabs } from './PageHeader';
 export { ProgressBar, StatCard } from './StatCard';
 export { Pagination } from './Pagination';
 export { ProductImage } from './ProductImage';
+export { ProductCardCarousel } from './ProductCardCarousel';

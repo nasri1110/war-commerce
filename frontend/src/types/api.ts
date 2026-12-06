@@ -215,6 +215,7 @@ export interface WarEventItem {
       name: string;
       slug: string;
       thumbnail_url: string | null;
+      images?: ProductImage[];
     };
   };
 }
