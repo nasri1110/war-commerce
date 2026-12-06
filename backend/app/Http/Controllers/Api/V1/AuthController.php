@@ -8,18 +8,23 @@ use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\OtpService;
+use App\Services\TokenService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(private readonly OtpService $otpService) {}
+    public function __construct(
+        private readonly OtpService $otpService,
+        private readonly TokenService $tokenService,
+    ) {}
 
     public function register(Request $request): JsonResponse
     {
@@ -74,11 +79,13 @@ class AuthController extends Controller
             'email_verified_at' => $user->email_verified_at ?? now(),
         ]);
 
-        $token = $user->createToken('web-app')->plainTextToken;
+        $pair = $this->tokenService->issuePair($user, 'web-app');
 
         return $this->success([
-            'token' => $token,
+            'token' => $pair['access_token'],
+            'refresh_token' => $pair['refresh_token'],
             'token_type' => 'Bearer',
+            'expires_in' => $pair['expires_in'],
             'user' => $this->serializeUser($user->fresh()),
         ], 'Verifikasi akun berhasil.');
     }
@@ -137,7 +144,7 @@ class AuthController extends Controller
             );
         }
 
-        $token = $user->createToken($validated['device_name'] ?? 'web-app')->plainTextToken;
+        $pair = $this->tokenService->issuePair($user, $validated['device_name'] ?? 'web-app');
 
         Log::info('auth.login_succeeded', [
             'user_id' => $user->id,
@@ -147,10 +154,83 @@ class AuthController extends Controller
         ]);
 
         return $this->success([
-            'token' => $token,
+            'token' => $pair['access_token'],
+            'refresh_token' => $pair['refresh_token'],
             'token_type' => 'Bearer',
+            'expires_in' => $pair['expires_in'],
             'user' => $this->serializeUser($user),
         ], 'Login berhasil.');
+    }
+
+    /**
+     * Tukar refresh token dengan pasangan token baru (rotasi).
+     *
+     * Endpoint ini sengaja TIDAK memakai guard auth:sanctum: token
+     * dicari manual agar refresh token yang sudah dirotasi tetap bisa
+     * dikenali. Bila refresh token lama yang sudah dirotasi dipakai
+     * lagi (reuse — indikasi pencurian token), seluruh token pengguna
+     * dicabut dan kejadian dicatat di log keamanan.
+     */
+    public function refresh(Request $request): JsonResponse
+    {
+        $plain = $request->bearerToken();
+        $token = $plain ? $this->tokenService->findToken($plain) : null;
+
+        if (! $token || ! $token->tokenable instanceof User) {
+            throw new ApiException('Sesi tidak valid. Silakan login kembali.', 'INVALID_REFRESH_TOKEN', 401);
+        }
+
+        /** @var User $user */
+        $user = $token->tokenable;
+
+        if ($token->rotated_at !== null) {
+            // Refresh token yang sudah dirotasi dipakai lagi: hanya
+            // pencuri (atau klien yang menyimpan token lama) yang bisa
+            // melakukan ini. Cabut semua sesi pengguna sebagai respons.
+            $this->tokenService->revokeAll($user);
+            Log::warning('auth.refresh_reuse_detected', [
+                'user_id' => $user->id,
+                'email' => $user->email,
+                'ip' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            throw new ApiException('Sesi tidak valid. Silakan login kembali.', 'INVALID_REFRESH_TOKEN', 401);
+        }
+
+        if (! $this->tokenService->isRefreshToken($token)) {
+            throw new ApiException(
+                'Token ini bukan refresh token. Access token tidak dapat dipakai untuk memperbarui sesi.',
+                'TOKEN_ABILITY_MISMATCH',
+                403,
+            );
+        }
+
+        if ($this->tokenService->isExpired($token)) {
+            throw new ApiException('Sesi telah berakhir. Silakan login kembali.', 'INVALID_REFRESH_TOKEN', 401);
+        }
+
+        if (! $user->is_active) {
+            throw new ApiException('Akun Anda sedang dinonaktifkan.', 'ACCOUNT_INACTIVE', 403);
+        }
+
+        if ($user->email_verified_at === null) {
+            throw new ApiException(
+                'Akun belum diverifikasi. Silakan masukkan kode OTP dari email Anda.',
+                'EMAIL_NOT_VERIFIED',
+                403,
+            );
+        }
+
+        $pair = $this->tokenService->rotate($token);
+
+        return $this->success([
+            'token' => $pair['access_token'],
+            'refresh_token' => $pair['refresh_token'],
+            'token_type' => 'Bearer',
+            'expires_in' => $pair['expires_in'],
+            'user' => $this->serializeUser($user->fresh()),
+        ], 'Sesi diperbarui.');
     }
 
     public function forgotPassword(Request $request): JsonResponse
@@ -193,7 +273,15 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()?->currentAccessToken()?->delete();
+        // Logout mencabut pasangan token sesi ini (access + refresh
+        // dalam family yang sama) agar refresh token tidak bisa
+        // menghidupkan kembali sesi yang sudah ditutup.
+        $token = $request->user()?->currentAccessToken();
+        if ($token instanceof PersonalAccessToken) {
+            $this->tokenService->revokeFamily($token);
+        } else {
+            $token?->delete();
+        }
 
         return $this->success(null, 'Logout berhasil.');
     }
@@ -263,11 +351,18 @@ class AuthController extends Controller
         // Revoke every other session: a password change is exactly what a
         // user does when a token may be stolen, so old tokens must not
         // survive it (resetPassword already deletes all tokens). The
-        // current token stays valid so the user is not logged out.
-        $currentTokenId = $user->currentAccessToken()?->id;
-        $user->tokens()
-            ->when($currentTokenId !== null, fn ($q) => $q->where('id', '!=', $currentTokenId))
-            ->delete();
+        // current token PAIR (access + refresh in the same family)
+        // stays valid so the user is not logged out.
+        $currentToken = $user->currentAccessToken();
+        $query = $user->tokens();
+        if ($currentToken instanceof PersonalAccessToken) {
+            $query->where('id', '!=', $currentToken->id);
+            if ($currentToken->family_id) {
+                $familyId = $currentToken->family_id;
+                $query->where(fn ($q) => $q->whereNull('family_id')->orWhere('family_id', '!=', $familyId));
+            }
+        }
+        $query->delete();
 
         return $this->success(null, 'Password berhasil diganti.');
     }

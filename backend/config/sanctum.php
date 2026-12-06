@@ -50,11 +50,24 @@ return [
     |
     */
 
-    // Token API kedaluwarsa 30 hari setelah dibuat (dapat diatur lewat
-    // env). Sebelumnya null = token berlaku selamanya; token bocor dari
-    // localStorage frontend tidak pernah mati. Revoke tetap tersedia
-    // lewat logout/logout-all/ganti password.
-    'expiration' => (int) env('SANCTUM_TOKEN_EXPIRATION_MINUTES', 43200),
+    // Pola enterprise: access token berumur pendek + refresh token
+    // berumur lebih panjang yang dirotasi setiap dipakai (lihat
+    // App\Services\TokenService). Masa berlaku per token ditegakkan
+    // lewat kolom expires_at; nilai 'expiration' di bawah berperan
+    // sebagai batas global sejak token dibuat — disamakan dengan masa
+    // berlaku refresh token agar token lama tanpa expires_at tetap
+    // mati paling lambat 30 hari setelah dibuat. Env lama
+    // SANCTUM_TOKEN_EXPIRATION_MINUTES masih dihormati sebagai
+    // fallback untuk masa berlaku refresh token.
+    'expiration' => (int) env('SANCTUM_REFRESH_TOKEN_EXPIRATION_MINUTES', env('SANCTUM_TOKEN_EXPIRATION_MINUTES', 43200)),
+
+    // Masa berlaku access token (menit). Default 60 menit — cukup
+    // panjang agar alur war/checkout tidak terganggu, cukup pendek
+    // agar token bocor dari localStorage cepat mati.
+    'access_token_expiration' => (int) env('SANCTUM_ACCESS_TOKEN_EXPIRATION_MINUTES', 60),
+
+    // Masa berlaku refresh token (menit). Default 43200 = 30 hari.
+    'refresh_token_expiration' => (int) env('SANCTUM_REFRESH_TOKEN_EXPIRATION_MINUTES', env('SANCTUM_TOKEN_EXPIRATION_MINUTES', 43200)),
 
     /*
     |--------------------------------------------------------------------------

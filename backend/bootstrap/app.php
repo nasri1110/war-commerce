@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\ApiException;
+use App\Http\Middleware\EnsureApiAccessToken;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\EnsureUserIsVerifiedAndActive;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -26,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
             'verified.active' => EnsureUserIsVerifiedAndActive::class,
+            'token.access' => EnsureApiAccessToken::class,
         ]);
 
         // Aplikasi ini API-only (tidak ada route 'login' web). Tanpa ini,

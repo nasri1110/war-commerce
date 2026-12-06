@@ -50,6 +50,10 @@ Route::prefix('auth')->group(function (): void {
         Route::post('/login', [AuthController::class, 'login']);
         Route::post('/verify-otp', [AuthController::class, 'verifyOtp']);
         Route::post('/reset-password', [AuthController::class, 'resetPassword']);
+        // Refresh token dicek manual di controller (tanpa guard
+        // auth:sanctum) agar reuse detection bisa mengenali refresh
+        // token yang sudah dirotasi.
+        Route::post('/refresh', [AuthController::class, 'refresh']);
     });
 
     Route::middleware('throttle:otp')->group(function (): void {
@@ -62,7 +66,9 @@ Route::prefix('auth')->group(function (): void {
 Route::post('/webhooks/midtrans', [WebhookController::class, 'midtrans']);
 
 // Authenticated Routes (All Roles)
-Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void {
+// token.access: refresh token (ability token:refresh saja) ditolak —
+// hanya access token yang boleh mengakses API biasa.
+Route::middleware(['auth:sanctum', 'token.access', 'verified.active'])->group(function (): void {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::post('/auth/logout-all', [AuthController::class, 'logoutAll']);
 
