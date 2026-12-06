@@ -24,9 +24,29 @@ class PaymentService
 
     public function gateway(): PaymentGatewayInterface
     {
+        $this->assertProductionGatewayConfigured();
+
         return config('wardrop.payment_driver', 'mock') === 'midtrans'
             ? $this->midtransGateway
             : $this->mockGateway;
+    }
+
+    /**
+     * Fail-fast: driver mock tidak pernah boleh dipakai di production.
+     * Charge mock membuat nomor VA/QRIS palsu dan refund mock
+     * "menyelesaikan" refund tanpa memindahkan uang. Alur COD dan
+     * transfer manual tidak melewati gateway(), jadi toko yang hanya
+     * memakai dua metode itu tetap berjalan di production.
+     */
+    private function assertProductionGatewayConfigured(): void
+    {
+        if (app()->environment('production') && config('wardrop.payment_driver', 'mock') !== 'midtrans') {
+            throw new ApiException(
+                'Payment gateway belum dikonfigurasi untuk production (PAYMENT_DRIVER harus midtrans).',
+                'PAYMENT_DRIVER_MISCONFIGURED',
+                503,
+            );
+        }
     }
 
     /**
@@ -82,6 +102,11 @@ class PaymentService
                 'expires_at' => $order->expires_at,
             ]);
         }
+
+        // Metode gateway (QRIS/VA): gagalkan sejak di dalam transaksi
+        // checkout agar order tidak terlanjur dibuat tanpa instruksi
+        // pembayaran yang sah (lihat assertProductionGatewayConfigured).
+        $this->assertProductionGatewayConfigured();
 
         return Payment::create([
             'order_id' => $order->id,
