@@ -37,6 +37,7 @@ Route::get('/health', fn () => response()->json([
 
 // Public Storefront & War Catalog
 Route::get('/payment-methods', [PaymentMethodController::class, 'index']);
+Route::get('/categories', [CatalogController::class, 'categories']);
 Route::get('/products', [CatalogController::class, 'products']);
 Route::get('/products/{slug}', [CatalogController::class, 'productDetail']);
 Route::get('/products/{slug}/reviews', [ReviewController::class, 'productReviews']);

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\WarEventStatus;
 use App\Http\Controllers\Controller;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\WarEvent;
 use App\Services\ReviewService;
@@ -20,37 +21,105 @@ class CatalogController extends Controller
 
     public function products(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'q' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'category' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'sort' => ['sometimes', 'nullable', 'string', 'in:newest,price_asc,price_desc'],
+            'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+
+        // `search` adalah alias yang lebih eksplisit dari `q` lama;
+        // keduanya diterima agar klien lama tidak pecah.
+        $search = trim((string) ($validated['search'] ?? $validated['q'] ?? ''));
+        $categorySlug = trim((string) ($validated['category'] ?? ''));
+        $sort = $validated['sort'] ?? 'newest';
+        $perPage = $validated['per_page'] ?? 12;
+        $page = $validated['page'] ?? 1;
+
         $cacheKey = 'catalog:products:'.md5(json_encode([
-            'q' => (string) $request->query('q', ''),
-            'category' => (string) $request->query('category', ''),
-            'page' => (int) $request->query('page', 1),
+            'q' => $search,
+            'category' => $categorySlug,
+            'sort' => $sort,
+            'per_page' => $perPage,
+            'page' => $page,
         ]));
 
         // Cache plain arrays, never Eloquent/paginator objects: object
         // serialization through the cache store is fragile (incomplete
         // class errors) and the JSON shape stays identical either way.
-        $products = Cache::remember($cacheKey, now()->addSeconds(30), function () use ($request) {
+        $products = Cache::remember($cacheKey, now()->addSeconds(30), function () use ($search, $categorySlug, $sort, $perPage, $page) {
             $query = Product::query()
                 ->with(['category:id,name,slug', 'variants' => fn ($q) => $q->where('is_active', true)->orderBy('price'), 'images'])
                 ->where('is_active', true);
 
-            if ($search = trim((string) $request->query('q', ''))) {
+            if ($search !== '') {
                 // Escape LIKE wildcards so a search for "%" or "_" cannot
                 // act as a match-all pattern. LOWER() on both sides keeps
                 // the match case-insensitive on PostgreSQL too (plain
-                // LIKE is case-sensitive there, unlike SQLite).
+                // LIKE is case-sensitive there, unlike SQLite). Selain
+                // nama produk, pencarian publik juga mencocokkan SKU
+                // varian dan nama kategori seperti pencarian admin.
                 $pattern = '%'.mb_strtolower(addcslashes($search, '%_\\')).'%';
-                $query->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$pattern]);
+                $query->where(function ($q) use ($pattern): void {
+                    $q->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereHas('variants', fn ($v) => $v->whereRaw("LOWER(sku) LIKE ? ESCAPE '\\'", [$pattern]))
+                        ->orWhereHas('category', fn ($c) => $c->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$pattern]));
+                });
             }
 
-            if ($categorySlug = $request->query('category')) {
+            if ($categorySlug !== '') {
                 $query->whereHas('category', fn ($q) => $q->where('slug', $categorySlug));
             }
 
-            return $query->latest('id')->paginate(12)->toArray();
+            if ($sort === 'price_asc' || $sort === 'price_desc') {
+                // Urutan harga memakai harga varian aktif termurah —
+                // angka yang sama dengan yang tampil di kartu produk.
+                // Produk tanpa varian aktif (min_price null) selalu di
+                // belakang pada kedua arah urutan.
+                $direction = $sort === 'price_asc' ? 'asc' : 'desc';
+                $query->withMin(['variants as min_price' => fn ($q) => $q->where('is_active', true)], 'price')
+                    ->orderByRaw('min_price IS NULL')
+                    ->orderBy('min_price', $direction)
+                    ->orderBy('id', $direction);
+            } else {
+                $query->latest('id');
+            }
+
+            return $query->paginate($perPage, ['*'], 'page', $page)->toArray();
         });
 
-        return $this->success($products);
+        // Cerminkan penghitung halaman ke meta.pagination (pola yang
+        // sama dengan ApiResponse::paginated) tanpa mengubah bentuk
+        // `data` yang sudah dipakai klien lama.
+        return $this->success($products, 'OK', 200, [
+            'pagination' => [
+                'current_page' => $products['current_page'],
+                'last_page' => $products['last_page'],
+                'per_page' => $products['per_page'],
+                'total' => $products['total'],
+                'from' => $products['from'],
+                'to' => $products['to'],
+            ],
+        ]);
+    }
+
+    /**
+     * Daftar kategori untuk filter katalog publik: hanya kategori yang
+     * punya minimal satu produk aktif, lengkap dengan jumlah produk
+     * aktifnya agar dropdown tidak menawarkan filter yang kosong.
+     */
+    public function categories(): JsonResponse
+    {
+        $categories = Cache::remember('catalog:categories', now()->addSeconds(60), fn () => Category::query()
+            ->withCount(['products' => fn ($q) => $q->where('is_active', true)])
+            ->whereHas('products', fn ($q) => $q->where('is_active', true))
+            ->orderBy('name')
+            ->get(['id', 'name', 'slug'])
+            ->toArray());
+
+        return $this->success($categories);
     }
 
     public function productDetail(string $slug): JsonResponse
