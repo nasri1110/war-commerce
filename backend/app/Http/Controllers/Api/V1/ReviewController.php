@@ -12,6 +12,7 @@ use App\Models\Review;
 use App\Services\ReviewService;
 use App\Traits\ApiResponse;
 use Illuminate\Database\QueryException;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -99,7 +100,7 @@ class ReviewController extends Controller
             'order_item_id' => ['required', 'integer', 'exists:order_items,id'],
             'rating' => ['required', 'integer', 'min:1', 'max:5'],
             'body' => ['nullable', 'string', 'max:1000'],
-            'image_url' => ['nullable', 'url:http,https', 'max:500'],
+            'image_url' => ['nullable', 'url:http,https', 'max:500', $this->ownReviewImageUrlRule()],
         ]);
 
         $user = $request->user();
@@ -169,7 +170,7 @@ class ReviewController extends Controller
         $validated = $request->validate([
             'rating' => ['sometimes', 'required', 'integer', 'min:1', 'max:5'],
             'body' => ['sometimes', 'nullable', 'string', 'max:1000'],
-            'image_url' => ['sometimes', 'nullable', 'url:http,https', 'max:500'],
+            'image_url' => ['sometimes', 'nullable', 'url:http,https', 'max:500', $this->ownReviewImageUrlRule()],
         ]);
 
         // Query dibatasi pemilik: ulasan user lain -> 404.
@@ -236,6 +237,27 @@ class ReviewController extends Controller
      * Best-effort: URL eksternal dibiarkan, kegagalan hapus tidak
      * menggagalkan penghapusan ulasan.
      */
+    /**
+     * image_url ulasan hanya boleh menunjuk file hasil upload-image
+     * kita sendiri (/storage/reviews/...). URL eksternal bebas akan
+     * dirender ke semua pengunjung (hotlink/tracking/konten tak
+     * terkendali), jadi ditolak di validasi.
+     */
+    private function ownReviewImageUrlRule(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            if ($value === null || $value === '') {
+                return;
+            }
+
+            $path = (string) parse_url((string) $value, PHP_URL_PATH);
+
+            if (! preg_match('#/storage/reviews/[A-Za-z0-9._-]+$#', $path)) {
+                $fail('URL foto ulasan harus berasal dari unggahan foto ulasan.');
+            }
+        };
+    }
+
     private function deleteStoredImage(?string $imageUrl): void
     {
         if ($imageUrl === null) {
