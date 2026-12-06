@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/format';
 
 interface PageHeaderProps {
@@ -40,21 +42,40 @@ interface TabsProps<T extends string> {
 }
 
 export function Tabs<T extends string>({ items, active, onChange, ariaLabel }: TabsProps<T>) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (e.key === 'ArrowRight') nextIndex = (index + 1) % items.length;
+    else if (e.key === 'ArrowLeft') nextIndex = (index - 1 + items.length) % items.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = items.length - 1;
+    if (nextIndex === null) return;
+    e.preventDefault();
+    onChange(items[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
+  };
+
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
       className="flex flex-wrap gap-1 rounded-2xl border border-neutral-200/90 bg-white p-1.5 shadow-premium"
     >
-      {items.map((t) => {
+      {items.map((t, index) => {
         const isActive = active === t.id;
         return (
           <button
             key={t.id}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={isActive}
+            tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(t.id)}
+            onKeyDown={(e) => handleKeyDown(e, index)}
             className={cn(
               'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-150',
               isActive
