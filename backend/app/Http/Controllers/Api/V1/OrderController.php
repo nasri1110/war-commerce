@@ -209,10 +209,13 @@ class OrderController extends Controller
 
         $this->assertManualProofUploadable($order);
 
-        $path = $validated['proof']->store('payment-proofs', 'public');
+        // Bukti transfer memuat data perbankan pengirim: simpan di disk
+        // privat ('local'), bukan disk public. File hanya bisa dibuka
+        // lewat endpoint terautentikasi paymentProof() di bawah.
+        $path = $validated['proof']->store('payment-proofs', 'local');
 
-        // Disk public dikonfigurasi throw=false: kegagalan tulis
-        // kembali sebagai false (pola upload gambar produk).
+        // Disk dikonfigurasi throw=false: kegagalan tulis kembali
+        // sebagai false (pola upload gambar produk).
         if ($path === false) {
             throw new ApiException('Gagal menyimpan bukti transfer. Silakan coba lagi.', 'UPLOAD_FAILED', 500);
         }
@@ -242,13 +245,16 @@ class OrderController extends Controller
             });
         } catch (\Throwable $e) {
             // Transaksi gagal: file baru tidak boleh yatim di disk.
-            Storage::disk('public')->delete($path);
+            Storage::disk('local')->delete($path);
 
             throw $e;
         }
 
-        // Ganti bukti: hapus file lama setelah transaksi commit.
+        // Ganti bukti: hapus file lama setelah transaksi commit. File
+        // lama bisa berada di disk public (sebelum pemindahan ke disk
+        // privat), jadi bersihkan keduanya.
         if (is_string($oldPath) && $oldPath !== '' && $oldPath !== $path) {
+            Storage::disk('local')->delete($oldPath);
             Storage::disk('public')->delete($oldPath);
         }
 
@@ -270,6 +276,30 @@ class OrderController extends Controller
         $this->notifications->notifyAdminsManualProofUploaded($updated);
 
         return $this->success($updated, 'Bukti transfer berhasil diunggah. Menunggu konfirmasi admin.');
+    }
+
+    /**
+     * Sajikan file bukti transfer untuk pemilik order. File berada di
+     * disk privat; endpoint ini satu-satunya jalur pembeli membukanya
+     * (order milik user lain menghasilkan 404 seperti endpoint lain).
+     */
+    public function paymentProof(Request $request, string $orderNumber): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        $order = $request->user()
+            ->orders()
+            ->where('order_number', $orderNumber)
+            ->firstOrFail();
+
+        $file = $order->resolvePaymentProofFile();
+
+        if ($file === null) {
+            throw new ApiException('Bukti transfer tidak ditemukan.', 'PROOF_NOT_FOUND', 404);
+        }
+
+        return Storage::disk($file['disk'])->response($file['path'], null, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ]);
     }
 
     private function assertManualProofUploadable(Order $order): void

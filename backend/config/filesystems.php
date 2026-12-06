@@ -33,7 +33,10 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Disk privat: file (mis. bukti transfer) hanya disajikan
+            // lewat endpoint terautentikasi, tidak pernah via URL publik
+            // atau signed URL bawaan framework.
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

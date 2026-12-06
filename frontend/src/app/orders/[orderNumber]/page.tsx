@@ -21,6 +21,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { RefundBadge } from '@/components/RefundBadge';
 import { RefundPanel } from '@/components/RefundPanel';
 import { OrderTimeline } from '@/components/OrderTimeline';
+import ProofImage from '@/components/ProofImage';
 import { ReviewForm } from '@/components/ReviewForm';
 import type { Order, PaymentMethodsResponse, Review } from '@/types/api';
 
@@ -450,16 +451,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
               {order.manual_proof_url && (
                 <div className="space-y-2">
                   <p className="text-xs font-medium text-neutral-500">Bukti yang sudah diunggah:</p>
-                  <a href={order.manual_proof_url} target="_blank" rel="noopener noreferrer" className="block w-fit">
-                    <Image
-                      src={order.manual_proof_url}
-                      alt="Bukti transfer"
-                      width={240}
-                      height={240}
-                      unoptimized
-                      className="max-h-60 w-auto rounded border border-neutral-200 object-contain"
-                    />
-                  </a>
+                  <ProofImage
+                    path={`/orders/${order.order_number}/payment-proof`}
+                    alt="Bukti transfer"
+                  />
                 </div>
               )}
 
@@ -550,16 +545,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
               .
             </p>
             {order.manual_proof_url && (
-              <a href={order.manual_proof_url} target="_blank" rel="noopener noreferrer" className="block w-fit">
-                <Image
-                  src={order.manual_proof_url}
-                  alt="Bukti transfer terverifikasi"
-                  width={200}
-                  height={200}
-                  unoptimized
-                  className="max-h-48 w-auto rounded border border-emerald-200 object-contain"
-                />
-              </a>
+              <ProofImage
+                path={`/orders/${order.order_number}/payment-proof`}
+                alt="Bukti transfer terverifikasi"
+                width={200}
+                height={200}
+                className="max-h-48 w-auto rounded border border-emerald-200 object-contain"
+              />
             )}
           </div>
         )}

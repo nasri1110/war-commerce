@@ -60,6 +60,7 @@ import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
 import { RefundBadge } from '@/components/RefundBadge';
 import { AdminReviewsPanel } from '@/components/AdminReviewsPanel';
+import ProofImage from '@/components/ProofImage';
 import {
   Badge,
   Button,
@@ -1294,15 +1295,15 @@ export default function AdminDashboardPage() {
                 {order.payment_method === 'manual_transfer' && order.status === 'pending_payment' && (
                   <div className="flex flex-wrap items-start gap-4 rounded-2xl border border-neutral-200/90 bg-stone-50/80 p-4">
                     {order.manual_proof_url ? (
-                      <a
-                        href={order.manual_proof_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <ProofImage
+                        path={`/admin/orders/${order.id}/payment-proof`}
+                        alt={`Bukti transfer ${order.order_number}`}
+                        fill
+                        sizes="112px"
                         title="Klik untuk memperbesar bukti transfer"
-                        className="relative block h-28 w-28 shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white"
-                      >
-                        <Image src={order.manual_proof_url} alt={`Bukti transfer ${order.order_number}`} fill sizes="112px" className="object-cover" unoptimized />
-                      </a>
+                        wrapperClassName="relative block h-28 w-28 shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white"
+                        className="object-cover"
+                      />
                     ) : (
                       <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white px-2 text-center text-[11px] text-neutral-400">
                         Belum ada bukti
@@ -2795,21 +2796,14 @@ export default function AdminDashboardPage() {
               <span className="font-medium text-neutral-900">{manualConfirmTarget.user?.name ?? '-'}</span>
             </div>
             {manualConfirmTarget.manual_proof_url && (
-              <a
-                href={manualConfirmTarget.manual_proof_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="relative block h-44 w-full overflow-hidden rounded-xl border border-neutral-200 bg-white"
-              >
-                <Image
-                  src={manualConfirmTarget.manual_proof_url}
-                  alt={`Bukti transfer ${manualConfirmTarget.order_number}`}
-                  fill
-                  sizes="400px"
-                  className="object-contain"
-                  unoptimized
-                />
-              </a>
+              <ProofImage
+                path={`/admin/orders/${manualConfirmTarget.id}/payment-proof`}
+                alt={`Bukti transfer ${manualConfirmTarget.order_number}`}
+                fill
+                sizes="400px"
+                wrapperClassName="relative block h-44 w-full overflow-hidden rounded-xl border border-neutral-200 bg-white"
+                className="object-contain"
+              />
             )}
           </div>
         )}
@@ -2837,21 +2831,14 @@ export default function AdminDashboardPage() {
               menunggu pembayaran sampai batas waktunya.
             </p>
             {manualRejectTarget.manual_proof_url && (
-              <a
-                href={manualRejectTarget.manual_proof_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="relative mt-4 block h-40 w-full overflow-hidden rounded-xl border border-neutral-200 bg-stone-50"
-              >
-                <Image
-                  src={manualRejectTarget.manual_proof_url}
-                  alt={`Bukti transfer ${manualRejectTarget.order_number}`}
-                  fill
-                  sizes="400px"
-                  className="object-contain"
-                  unoptimized
-                />
-              </a>
+              <ProofImage
+                path={`/admin/orders/${manualRejectTarget.id}/payment-proof`}
+                alt={`Bukti transfer ${manualRejectTarget.order_number}`}
+                fill
+                sizes="400px"
+                wrapperClassName="relative mt-4 block h-40 w-full overflow-hidden rounded-xl border border-neutral-200 bg-stone-50"
+                className="object-contain"
+              />
             )}
             <div className="mt-4">
               <Field label="Alasan penolakan (opsional, terlihat oleh pembeli)">

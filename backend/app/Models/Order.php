@@ -12,7 +12,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
-use Throwable;
 
 class Order extends Model
 {
@@ -117,10 +116,11 @@ class Order extends Model
     }
 
     /**
-     * URL publik bukti transfer manual (disk public). Null bila
-     * belum ada bukti. Dibungkus try/catch agar serialisasi order
-     * tidak pernah gagal hanya karena disk tidak tersedia di
-     * konteks tertentu (mis. job/console tanpa konfigurasi storage).
+     * Path endpoint API terautentikasi untuk melihat bukti transfer
+     * manual milik pembeli (file disimpan di disk privat, tidak ada
+     * URL publik). Null bila belum ada bukti. Frontend mengambil
+     * file ini sebagai blob dengan header Authorization; panel admin
+     * memakai endpoint admin-nya sendiri.
      */
     protected function manualProofUrl(): Attribute
     {
@@ -131,12 +131,34 @@ class Order extends Model
                 return null;
             }
 
-            try {
-                return Storage::disk('public')->url($path);
-            } catch (Throwable) {
-                return null;
-            }
+            return '/api/v1/orders/'.$this->order_number.'/payment-proof';
         });
+    }
+
+    /**
+     * Lokasi file bukti transfer di disk privat. Fallback ke disk
+     * public untuk file lama (sebelum bukti dipindah ke disk privat)
+     * agar data dev/lama tetap bisa dibuka lewat endpoint resmi.
+     *
+     * @return array{disk: string, path: string}|null
+     */
+    public function resolvePaymentProofFile(): ?array
+    {
+        $path = (string) ($this->manual_proof_path ?? '');
+
+        if ($path === '') {
+            return null;
+        }
+
+        if (Storage::disk('local')->exists($path)) {
+            return ['disk' => 'local', 'path' => $path];
+        }
+
+        if (Storage::disk('public')->exists($path)) {
+            return ['disk' => 'public', 'path' => $path];
+        }
+
+        return null;
     }
 
     protected function refundAccountNumberMasked(): Attribute

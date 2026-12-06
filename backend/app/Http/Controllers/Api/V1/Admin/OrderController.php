@@ -19,6 +19,7 @@ use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -368,6 +369,27 @@ class OrderController extends Controller
      * di grup role admin/owner sehingga pembeli tidak dapat mengambil
      * label pesanan siapa pun lewat jalur ini.
      */
+    /**
+     * Sajikan file bukti transfer (disk privat) untuk admin/owner yang
+     * memverifikasi pembayaran manual. Jalur admin terpisah dari
+     * endpoint pembeli agar otorisasi peran ditegakkan middleware.
+     */
+    public function paymentProof(int $id): StreamedResponse
+    {
+        $order = Order::query()->findOrFail($id);
+
+        $file = $order->resolvePaymentProofFile();
+
+        if ($file === null) {
+            throw new ApiException('Bukti transfer tidak ditemukan.', 'PROOF_NOT_FOUND', 404);
+        }
+
+        return Storage::disk($file['disk'])->response($file['path'], null, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ]);
+    }
+
     public function shippingLabel(int $id): JsonResponse
     {
         $order = Order::query()->findOrFail($id);

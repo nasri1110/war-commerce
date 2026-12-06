@@ -108,7 +108,7 @@ class ManualTransferPaymentTest extends TestCase
 
     public function test_buyer_can_upload_proof_and_guards_are_enforced(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         Notification::fake();
 
         $admin = User::factory()->create(['role' => UserRole::Admin]);
@@ -143,7 +143,7 @@ class ManualTransferPaymentTest extends TestCase
 
         $order = Order::query()->where('order_number', $orderNumber)->firstOrFail();
         $this->assertStringStartsWith('payment-proofs/', (string) $order->manual_proof_path);
-        Storage::disk('public')->assertExists($order->manual_proof_path);
+        Storage::disk('local')->assertExists($order->manual_proof_path);
         $this->assertDatabaseHas('audit_logs', ['action' => 'order.manual_proof_uploaded']);
         Notification::assertSentTo($admin, AdminManualProofUploaded::class);
 
@@ -158,7 +158,7 @@ class ManualTransferPaymentTest extends TestCase
 
     public function test_admin_confirm_marks_paid_and_requires_proof(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         Notification::fake();
 
         $admin = User::factory()->create(['role' => UserRole::Admin]);
@@ -197,7 +197,7 @@ class ManualTransferPaymentTest extends TestCase
 
     public function test_admin_reject_proof_keeps_order_pending_and_buyer_can_reupload(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         Notification::fake();
 
         $admin = User::factory()->create(['role' => UserRole::Admin]);
@@ -233,8 +233,8 @@ class ManualTransferPaymentTest extends TestCase
             ->assertJsonPath('data.manual_proof_rejection_reason', null);
 
         $order = Order::query()->findOrFail($orderId);
-        Storage::disk('public')->assertExists($order->manual_proof_path);
-        Storage::disk('public')->assertMissing($firstPath);
+        Storage::disk('local')->assertExists($order->manual_proof_path);
+        Storage::disk('local')->assertMissing($firstPath);
     }
 
     public function test_manual_order_expires_and_stock_is_restored(): void
@@ -276,7 +276,7 @@ class ManualTransferPaymentTest extends TestCase
 
     public function test_approval_manual_order_uses_120_minute_timer_then_proof_confirm_pays(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         Notification::fake();
 
         [$buyer, $address, $variant, $warItem] = $this->makeApprovalScenario();
@@ -343,7 +343,7 @@ class ManualTransferPaymentTest extends TestCase
 
     public function test_paid_manual_order_refund_to_store_credit_credits_wallet(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $buyer = User::factory()->create();
@@ -370,7 +370,7 @@ class ManualTransferPaymentTest extends TestCase
 
     public function test_paid_manual_order_refund_via_bank_account_is_accepted(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $buyer = User::factory()->create();

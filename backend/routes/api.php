@@ -95,7 +95,8 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
     Route::get('/orders', [OrderController::class, 'index']);
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
     Route::post('/orders/{orderNumber}/simulate-pay', [OrderController::class, 'simulatePay']);
-    Route::post('/orders/{orderNumber}/payment-proof', [OrderController::class, 'uploadPaymentProof']);
+    Route::post('/orders/{orderNumber}/payment-proof', [OrderController::class, 'uploadPaymentProof'])->middleware('throttle:20,1');
+    Route::get('/orders/{orderNumber}/payment-proof', [OrderController::class, 'paymentProof']);
     Route::post('/orders/{orderNumber}/refund-account', [OrderController::class, 'refundAccount']);
     Route::post('/orders/{orderNumber}/refund-choice', [OrderController::class, 'refundChoice']);
 
@@ -110,7 +111,7 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
 
     // Ulasan produk (hanya untuk item pesanan milik sendiri yang sudah dikirim)
     Route::get('/reviews/mine', [ReviewController::class, 'mine']);
-    Route::post('/reviews/upload-image', [ReviewController::class, 'uploadImage']);
+    Route::post('/reviews/upload-image', [ReviewController::class, 'uploadImage'])->middleware('throttle:20,1');
     Route::post('/reviews', [ReviewController::class, 'store']);
     Route::put('/reviews/{id}', [ReviewController::class, 'update']);
     Route::delete('/reviews/{id}', [ReviewController::class, 'destroy']);
@@ -133,7 +134,7 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
         Route::delete('/coupons/{id}', [AdminCouponController::class, 'destroy']);
         Route::get('/products', [AdminProductController::class, 'index']);
         Route::post('/products', [AdminProductController::class, 'store']);
-        Route::post('/products/upload-image', [AdminProductController::class, 'uploadImage']);
+        Route::post('/products/upload-image', [AdminProductController::class, 'uploadImage'])->middleware('throttle:30,1');
         // Harus terdaftar sebelum /products/{id} agar "low-stock" tidak
         // tertangkap sebagai id produk.
         Route::get('/products/low-stock', [AdminProductController::class, 'lowStock']);
@@ -150,6 +151,7 @@ Route::middleware(['auth:sanctum', 'verified.active'])->group(function (): void 
 
         Route::get('/orders', [AdminOrderController::class, 'index']);
         Route::get('/orders/{id}/shipping-label', [AdminOrderController::class, 'shippingLabel']);
+        Route::get('/orders/{id}/payment-proof', [AdminOrderController::class, 'paymentProof']);
         Route::post('/orders/shipping-labels', [AdminOrderController::class, 'shippingLabels']);
         Route::get('/orders/export', [AdminOrderController::class, 'export']);
         Route::post('/orders/{id}/approve', [AdminWarApprovalController::class, 'approve']);

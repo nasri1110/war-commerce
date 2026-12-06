@@ -127,3 +127,48 @@ export async function apiFetch<T>(
 
   return json as ApiEnvelope<T>;
 }
+
+/**
+ * Ambil file biner terautentikasi (mis. bukti transfer di disk privat)
+ * sebagai Blob. File sensitif tidak lagi punya URL publik, jadi
+ * <img src> biasa tidak bisa dipakai — pemanggil membuat object URL
+ * dari Blob ini. Perilaku 401 sama seperti apiFetch.
+ */
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  const authToken = getStoredToken();
+  const headers = new Headers();
+  if (authToken) {
+    headers.set('Authorization', `Bearer ${authToken}`);
+  }
+
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => timeoutController.abort(), REQUEST_TIMEOUT_MS);
+
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}${path}`, {
+      headers,
+      cache: 'no-store',
+      signal: timeoutController.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('Permintaan ke server terlalu lama. Periksa koneksi lalu coba lagi.', 0, 'TIMEOUT');
+    }
+    throw new ApiError('Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.', 0, 'NETWORK_ERROR');
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!res.ok) {
+    if (res.status === 401 && authToken) {
+      setStoredToken(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      }
+    }
+    throw new ApiError('Gagal memuat file.', res.status, 'FILE_FETCH_FAILED');
+  }
+
+  return res.blob();
+}
