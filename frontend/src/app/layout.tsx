@@ -47,7 +47,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <footer className="border-t border-neutral-200 bg-white">
             <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-2 px-4 py-6 text-xs text-neutral-500 sm:flex-row sm:items-center sm:px-6">
               <span>© {new Date().getFullYear()} WarDrop. Seluruh hak cipta dilindungi.</span>
-              <span>QRIS • Virtual Account • COD Terverifikasi</span>
+              <span>QRIS • Virtual Account • Transfer Manual • COD Terverifikasi</span>
             </div>
           </footer>
         </AuthProvider>

@@ -1,7 +1,6 @@
 'use client';
 
 import { use, useEffect, useState } from 'react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ShoppingBag } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -10,6 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 import { WishlistButton } from '@/components/WishlistButton';
 import { ReviewList } from '@/components/ReviewList';
 import { StarRating } from '@/components/StarRating';
+import { ProductImage } from '@/components/ui/ProductImage';
 import type { Product } from '@/types/api';
 
 export default function ProductDetailPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -86,9 +86,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
     <div className="grid gap-10 rounded-md border border-neutral-200 bg-white p-6 md:grid-cols-2 md:p-8">
       <div>
         <div className="relative aspect-square overflow-hidden rounded bg-neutral-100">
-          {activeImage && (
-            <Image src={activeImage} alt={product.name} fill sizes="(max-width: 768px) 100vw, 50vw" className="object-cover" priority />
-          )}
+          <ProductImage src={activeImage} alt={product.name} sizes="(max-width: 768px) 100vw, 50vw" priority iconClassName="h-12 w-12" />
         </div>
         {galleryImages.length > 1 && (
           <div className="mt-3 flex flex-wrap gap-2">
@@ -102,7 +100,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
                   idx === selectedImageIdx ? 'border-neutral-950' : 'border-neutral-200 hover:border-neutral-400'
                 }`}
               >
-                <Image src={url} alt={`${product.name} ${idx + 1}`} fill sizes="64px" className="object-cover" />
+                <ProductImage src={url} alt={`${product.name} ${idx + 1}`} sizes="64px" iconClassName="h-5 w-5" />
               </button>
             ))}
           </div>
@@ -157,14 +155,15 @@ export default function ProductDetailPage({ params }: { params: Promise<{ slug: 
           </div>
 
           <div className="mt-5 flex items-center gap-3">
-            <label className="text-xs font-medium text-neutral-600">Jumlah</label>
+            <label htmlFor="qty-input" className="text-xs font-medium text-neutral-600">Jumlah</label>
             <input
+              id="qty-input"
               type="number"
               min={1}
               max={activeVariant?.stock_regular || 1}
               value={qty}
               onChange={(e) => setQty(Math.min(activeVariant?.stock_regular || 1, Math.max(1, Number(e.target.value) || 1)))}
-              className="w-20 rounded border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-950"
+              className="w-20 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 shadow-soft transition-colors hover:border-neutral-400 focus:border-neutral-950 focus:outline-none focus:ring-4 focus:ring-neutral-950/[0.06]"
             />
           </div>
         </div>

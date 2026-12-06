@@ -1,7 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
+import { ProductImage } from '@/components/ui/ProductImage';
 import { useRouter } from 'next/navigation';
 import { Plus, RefreshCw, Zap } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -151,15 +151,11 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
           return (
             <div key={item.id} className="rounded-md border border-neutral-200 bg-white p-4 space-y-4">
               <div className="relative aspect-[4/3] overflow-hidden rounded bg-neutral-100">
-                {item.product_variant.product.thumbnail_url && (
-                  <Image
-                    src={item.product_variant.product.thumbnail_url}
-                    alt={item.product_variant.product.name}
-                    fill
-                    sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                    className="object-cover"
-                  />
-                )}
+                <ProductImage
+                  src={item.product_variant.product.thumbnail_url}
+                  alt={item.product_variant.product.name}
+                  sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                />
               </div>
               <div>
                 <h2 className="font-semibold text-neutral-950">{item.product_variant.product.name}</h2>

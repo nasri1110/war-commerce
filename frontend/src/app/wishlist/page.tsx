@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
+import { ProductImage } from '@/components/ui/ProductImage';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Heart, Plus, Trash2 } from 'lucide-react';
@@ -165,15 +165,7 @@ export default function WishlistPage() {
                       href={`/products/${product.slug}`}
                       className="relative h-20 w-20 shrink-0 overflow-hidden rounded bg-neutral-100"
                     >
-                      {product.thumbnail_url && (
-                        <Image
-                          src={product.thumbnail_url}
-                          alt={product.name}
-                          fill
-                          sizes="80px"
-                          className="object-cover"
-                        />
-                      )}
+                      <ProductImage src={product.thumbnail_url} alt={product.name} sizes="80px" iconClassName="h-6 w-6" />
                     </Link>
 
                     <div className="min-w-0 flex-1">

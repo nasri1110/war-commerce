@@ -61,6 +61,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { RefundBadge } from '@/components/RefundBadge';
 import { AdminReviewsPanel } from '@/components/AdminReviewsPanel';
 import ProofImage from '@/components/ProofImage';
+import { ProductImage } from '@/components/ui/ProductImage';
 import {
   Badge,
   Button,
@@ -1161,7 +1162,7 @@ export default function AdminDashboardPage() {
                   placeholder="Cari nomor order / pembeli..."
                   value={orderSearchInput}
                   onChange={(e) => setOrderSearchInput(e.target.value)}
-                  className="w-56 py-2 text-xs"
+                  className="w-full py-2 text-xs sm:w-56"
                 />
                 <Input
                   aria-label="Tanggal awal pesanan"
@@ -1171,7 +1172,7 @@ export default function AdminDashboardPage() {
                     setOrderDateFrom(e.target.value);
                     setOrderPage(1);
                   }}
-                  className="w-40 py-2 text-xs"
+                  className="w-full py-2 text-xs sm:w-40"
                 />
                 <Input
                   aria-label="Tanggal akhir pesanan"
@@ -1181,7 +1182,7 @@ export default function AdminDashboardPage() {
                     setOrderDateTo(e.target.value);
                     setOrderPage(1);
                   }}
-                  className="w-40 py-2 text-xs"
+                  className="w-full py-2 text-xs sm:w-40"
                 />
                 <Select
                   aria-label="Filter status pesanan"
@@ -1190,17 +1191,17 @@ export default function AdminDashboardPage() {
                     setStatusFilter(e.target.value);
                     setOrderPage(1);
                   }}
-                  className="w-48 py-2 text-xs"
+                  className="w-full py-2 text-xs sm:w-48"
                 >
                 <option value="">Semua Status</option>
                 <option value="pending_approval">Menunggu Persetujuan</option>
-                <option value="pending_payment">Pending Payment</option>
-                <option value="paid">Paid</option>
-                <option value="processing">Processing</option>
-                <option value="shipped">Shipped</option>
-                <option value="completed">Completed</option>
-                <option value="expired">Expired</option>
-                <option value="cancelled">Cancelled</option>
+                <option value="pending_payment">Menunggu Pembayaran</option>
+                <option value="paid">Lunas</option>
+                <option value="processing">Diproses</option>
+                <option value="shipped">Dikirim</option>
+                <option value="completed">Selesai</option>
+                <option value="expired">Kedaluwarsa</option>
+                <option value="cancelled">Dibatalkan</option>
                 <option value="rejected">Ditolak Admin</option>
                 </Select>
                 <Button size="sm" variant="secondary" onClick={handleExportOrders} disabled={exportingOrders}>
@@ -1831,21 +1832,17 @@ export default function AdminDashboardPage() {
                   ))}
                 {products.map((p) => (
                   <div key={p.id} className="px-5 py-5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
                         <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-stone-50 text-neutral-300">
-                          {p.thumbnail_url ? (
-                            <Image src={p.thumbnail_url} alt={p.name} fill sizes="48px" className="object-cover" />
-                          ) : (
-                            <Package className="h-5 w-5" strokeWidth={1.75} />
-                          )}
+                          <ProductImage src={p.thumbnail_url} alt={p.name} sizes="48px" iconClassName="h-5 w-5" />
                         </span>
-                        <span className="font-display text-[15px] font-semibold tracking-tight text-neutral-950">{p.name}</span>
+                        <span className="min-w-0 font-display text-[15px] font-semibold tracking-tight text-neutral-950">{p.name}</span>
                         {p.category && <Badge tone="neutral">{p.category.name}</Badge>}
                         {!p.is_active && <Badge tone="warning">Nonaktif</Badge>}
                         {p.images && p.images.length > 1 && <Badge tone="neutral">{p.images.length} gambar</Badge>}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         <Button size="sm" variant="secondary" onClick={() => startEditProduct(p)} disabled={busy}>
                           <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Edit
                         </Button>
@@ -2431,7 +2428,7 @@ export default function AdminDashboardPage() {
                       variant={c.is_cod_blocked ? 'successSoft' : 'dangerSoft'}
                       onClick={() => handleToggleCodBlock(c)}
                       disabled={busy}
-                      className="w-full sm:w-auto"
+                      className="w-full whitespace-nowrap sm:w-auto"
                     >
                       <Ban className="h-3.5 w-3.5" strokeWidth={2} />
                       {c.is_cod_blocked ? 'Buka Blokir COD' : 'Blokir Akses COD'}

@@ -180,8 +180,9 @@ export function ReviewForm({ orderItemId, productName, existingReview, onChanged
       <div className="mt-2.5">
         <StarRating value={rating} onChange={setRating} size="lg" disabled={submitting} />
       </div>
-      <Field label="Cerita pengalaman Anda (opsional)" className="mt-3">
+      <Field label="Cerita pengalaman Anda (opsional)" className="mt-3" htmlFor="review-body">
         <Textarea
+          id="review-body"
           value={body}
           onChange={(e) => setBody(e.target.value)}
           rows={3}

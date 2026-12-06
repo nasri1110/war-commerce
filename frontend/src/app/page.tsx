@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Plus, Zap } from 'lucide-react';
@@ -10,6 +9,7 @@ import { formatRupiah } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { WishlistButton } from '@/components/WishlistButton';
+import { ProductImage } from '@/components/ui/ProductImage';
 import type { Product, WarEvent, WarEventItem } from '@/types/api';
 
 export default function HomePage() {
@@ -200,15 +200,12 @@ export default function HomePage() {
                 >
                   <div>
                     <div className="relative mb-4 aspect-[4/3] overflow-hidden rounded bg-neutral-100">
-                      {item.product_variant.product.thumbnail_url && (
-                        <Image
-                          src={item.product_variant.product.thumbnail_url}
-                          alt={item.product_variant.product.name}
-                          fill
-                          sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                          className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                        />
-                      )}
+                      <ProductImage
+                        src={item.product_variant.product.thumbnail_url}
+                        alt={item.product_variant.product.name}
+                        sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                        className="transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
                       <span className="absolute left-2.5 top-2.5 rounded bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-neutral-900 border border-neutral-200">
                         Maks. {item.max_qty_per_user} per akun
                       </span>
@@ -226,7 +223,7 @@ export default function HomePage() {
                     <div className="mt-3 flex items-baseline gap-2.5 tabular-nums">
                       <span className="font-display text-lg font-bold text-neutral-950">{formatRupiah(item.war_price)}</span>
                       {item.product_variant.regular_price && (
-                        <span className="text-xs text-neutral-400 line-through">
+                        <span className="text-xs text-neutral-500 line-through">
                           {formatRupiah(item.product_variant.regular_price)}
                         </span>
                       )}
@@ -334,19 +331,16 @@ export default function HomePage() {
               >
                 <div>
                   <Link href={`/products/${product.slug}`} className="relative block aspect-[4/3] overflow-hidden rounded bg-neutral-100">
-                    {product.thumbnail_url && (
-                      <Image
-                        src={product.thumbnail_url}
-                        alt={product.name}
-                        fill
-                        sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                        className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                      />
-                    )}
+                    <ProductImage
+                      src={product.thumbnail_url}
+                      alt={product.name}
+                      sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      className="transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
                   </Link>
                   <div className="mt-4">
                     {product.category && (
-                      <span className="text-[10px] font-medium text-neutral-500">
+                      <span className="text-[11px] font-medium text-neutral-500">
                         {product.category.name}
                       </span>
                     )}

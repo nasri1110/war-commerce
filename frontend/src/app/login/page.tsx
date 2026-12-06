@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
-import { PasswordInput } from '@/components/ui/Field';
+import { Field, Input, PasswordInput } from '@/components/ui/Field';
 import { useAuth } from '@/context/AuthContext';
 import type { User } from '@/types/api';
 
@@ -54,9 +54,13 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md space-y-6 rounded-md border border-neutral-200 bg-white p-7">
+    <div className="mx-auto max-w-md space-y-6 rounded-2xl border border-neutral-200/90 bg-white p-7 shadow-premium">
       <div>
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-950">Masuk ke WarDrop</h1>
+        <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-brass-600">
+          <span className="h-px w-6 bg-brass-400" aria-hidden="true" />
+          Akun WarDrop
+        </p>
+        <h1 className="mt-2 font-display text-2xl font-semibold tracking-tight text-neutral-950">Masuk ke WarDrop</h1>
         <p className="mt-1 text-sm text-neutral-500">Gunakan akun Anda untuk mengikuti rilis terbatas.</p>
       </div>
 
@@ -65,29 +69,27 @@ export default function LoginPage() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label htmlFor="login-email" className="mb-1.5 block text-xs font-medium text-neutral-700">Email</label>
-          <input
+        <Field label="Email" htmlFor="login-email">
+          <Input
             id="login-email"
             type="email"
             required
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="nama@email.com"
-            className="w-full rounded border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-950 focus:border-neutral-950 focus:outline-none"
           />
-        </div>
-        <div>
-          <label htmlFor="login-password" className="mb-1.5 block text-xs font-medium text-neutral-700">Password</label>
+        </Field>
+        <Field label="Password" htmlFor="login-password">
           <PasswordInput
             id="login-password"
             required
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
-            className="rounded border-neutral-300 px-3 py-2.5 shadow-none"
           />
-        </div>
+        </Field>
 
         <div className="flex justify-end">
           <Link href="/forgot-password" className="text-xs font-medium text-neutral-600 hover:text-neutral-950 underline">
@@ -98,7 +100,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded bg-neutral-950 py-3 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
+          className="w-full rounded-xl bg-neutral-950 py-3 text-sm font-semibold text-white shadow-soft transition-colors hover:bg-neutral-800 disabled:opacity-50"
         >
           {loading ? 'Memverifikasi...' : 'Masuk'}
         </button>

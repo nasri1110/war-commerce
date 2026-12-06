@@ -557,7 +557,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderNum
         )}
 
       {/* Shipping & Items */}
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid items-start gap-6 md:grid-cols-2">
         <div className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
           <h3 className="text-xs font-semibold text-neutral-500">Pengiriman</h3>
           <div className="text-sm text-neutral-700">

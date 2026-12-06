@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
-import { Badge, Button, ConfirmModal, PasswordInput, Toast } from '@/components/ui';
+import { Badge, Button, ConfirmModal, Field, Input, PasswordInput, Toast } from '@/components/ui';
 import { AddressForm, type AddressFormValues } from '@/components/AddressForm';
 import { PhoneVerification } from '@/components/PhoneVerification';
 import { StoreCreditSection } from '@/components/StoreCreditSection';
@@ -163,18 +163,25 @@ export default function ProfilePage() {
           <h2 className="text-sm font-semibold text-neutral-900">
             Informasi Akun ({user.role_label})
           </h2>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Nama" aria-label="Nama"
-            className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-          />
-          <input
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="No. Telepon" aria-label="Nomor telepon"
-            className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-          />
+          <Field label="Nama" htmlFor="profile-name">
+            <Input
+              id="profile-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Nama lengkap"
+              autoComplete="name"
+            />
+          </Field>
+          <Field label="Nomor Telepon" htmlFor="profile-phone">
+            <Input
+              id="profile-phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Mis. 081234567890"
+              autoComplete="tel"
+              inputMode="tel"
+            />
+          </Field>
           <div className="text-xs text-neutral-500">
             Status COD: {user.is_cod_blocked ? `Dibatasi (${user.cod_blocked_reason})` : 'Aktif'}
           </div>
@@ -183,29 +190,38 @@ export default function ProfilePage() {
           </button>
         </form>
 
-        <form onSubmit={handleSavePassword} className="rounded-md border border-neutral-200 bg-white p-5 space-y-3">
+        <form onSubmit={handleSavePassword} className="rounded-md border border-neutral-200 bg-white p-5 space-y-4">
           <h2 className="text-sm font-semibold text-neutral-900">Ganti Password</h2>
-          <PasswordInput
-            required
-            placeholder="Password Saat Ini" aria-label="Password saat ini"
-            value={passwords.current_password}
-            onChange={(e) => setPasswords({ ...passwords, current_password: e.target.value })}
-            className="rounded border-neutral-300 px-3 py-2 shadow-none"
-          />
-          <PasswordInput
-            required
-            placeholder="Password Baru" aria-label="Password baru"
-            value={passwords.password}
-            onChange={(e) => setPasswords({ ...passwords, password: e.target.value })}
-            className="rounded border-neutral-300 px-3 py-2 shadow-none"
-          />
-          <PasswordInput
-            required
-            placeholder="Konfirmasi Password Baru" aria-label="Konfirmasi password baru"
-            value={passwords.password_confirmation}
-            onChange={(e) => setPasswords({ ...passwords, password_confirmation: e.target.value })}
-            className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-          />
+          <Field label="Password Saat Ini" htmlFor="profile-current-password">
+            <PasswordInput
+              id="profile-current-password"
+              required
+              placeholder="Password saat ini"
+              autoComplete="current-password"
+              value={passwords.current_password}
+              onChange={(e) => setPasswords({ ...passwords, current_password: e.target.value })}
+            />
+          </Field>
+          <Field label="Password Baru" htmlFor="profile-new-password">
+            <PasswordInput
+              id="profile-new-password"
+              required
+              placeholder="Password baru"
+              autoComplete="new-password"
+              value={passwords.password}
+              onChange={(e) => setPasswords({ ...passwords, password: e.target.value })}
+            />
+          </Field>
+          <Field label="Konfirmasi Password Baru" htmlFor="profile-confirm-password">
+            <PasswordInput
+              id="profile-confirm-password"
+              required
+              placeholder="Ulangi password baru"
+              autoComplete="new-password"
+              value={passwords.password_confirmation}
+              onChange={(e) => setPasswords({ ...passwords, password_confirmation: e.target.value })}
+            />
+          </Field>
           <button type="submit" className="rounded border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-neutral-900 hover:border-neutral-900">
             Perbarui Password
           </button>
@@ -303,7 +319,7 @@ export default function ProfilePage() {
                   <button
                     type="button"
                     onClick={() => startEditAddress(addr)}
-                    className="p-1.5 text-neutral-400 hover:text-neutral-950"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-stone-100 hover:text-neutral-950"
                     aria-label={`Edit alamat ${addr.label}`}
                   >
                     <Pencil className="h-4 w-4" />
@@ -312,7 +328,7 @@ export default function ProfilePage() {
                     type="button"
                     disabled={deletingId === addr.id}
                     onClick={() => setAddressToDelete(addr)}
-                    className="p-1.5 text-neutral-400 hover:text-red-700 disabled:opacity-40"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
                     aria-label={`Hapus alamat ${addr.label}`}
                   >
                     <Trash2 className="h-4 w-4" />

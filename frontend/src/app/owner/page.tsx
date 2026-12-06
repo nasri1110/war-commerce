@@ -39,6 +39,28 @@ import type { AuditLogRecord, OwnerAnalytics, StoreSettings, User } from '@/type
 
 type Tab = 'analytics' | 'admins' | 'audit' | 'settings';
 
+const WAR_EVENT_STATUS_LABEL: Record<string, string> = {
+  scheduled: 'Terjadwal',
+  active: 'Aktif',
+  ended: 'Berakhir',
+  draft: 'Draf',
+};
+
+/** Ubah FQCN model (App\Models\Order) menjadi nama objek yang mudah dibaca owner. */
+function formatAuditSubject(subjectType: string): string {
+  const short = subjectType.split('\\').pop() ?? subjectType;
+  const labels: Record<string, string> = {
+    Order: 'Pesanan',
+    Product: 'Produk',
+    Coupon: 'Kupon',
+    User: 'Pengguna',
+    WarEvent: 'Event Rilis',
+    Category: 'Kategori',
+    Review: 'Ulasan',
+  };
+  return labels[short] ?? short;
+}
+
 export default function OwnerDashboardPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
@@ -234,7 +256,7 @@ export default function OwnerDashboardPage() {
             />
             <StatCard
               icon={Percent}
-              label="Conversion Rate"
+              label="Tingkat Konversi"
               value={`${analytics.summary.conversion_rate_percent}%`}
               sublabel="Order lunas dari seluruh order masuk"
             />
@@ -338,7 +360,7 @@ export default function OwnerDashboardPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-medium text-neutral-950">{ev.title}</span>
                           <Badge tone={ev.status === 'active' ? 'success' : ev.status === 'scheduled' ? 'info' : 'neutral'}>
-                            {ev.status}
+                            {WAR_EVENT_STATUS_LABEL[ev.status] ?? ev.status}
                           </Badge>
                         </div>
                         <div className="mt-2.5 flex items-center gap-3">
@@ -469,7 +491,7 @@ export default function OwnerDashboardPage() {
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-neutral-600">
                   Actor: <span className="font-medium text-neutral-900">{log.actor ? `${log.actor.name} (${log.actor.role})` : 'System'}</span>
-                  {' • '}Subject: <span className="font-mono">{log.subject_type} #{log.subject_id || '-'}</span>
+                  {' • '}Objek: <span className="font-mono">{formatAuditSubject(log.subject_type)} #{log.subject_id || '-'}</span>
                   {' • '}IP: <span className="font-mono">{log.ip_address || '-'}</span>
                 </p>
               </div>
