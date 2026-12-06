@@ -50,7 +50,11 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Token API kedaluwarsa 30 hari setelah dibuat (dapat diatur lewat
+    // env). Sebelumnya null = token berlaku selamanya; token bocor dari
+    // localStorage frontend tidak pernah mati. Revoke tetap tersedia
+    // lewat logout/logout-all/ganti password.
+    'expiration' => (int) env('SANCTUM_TOKEN_EXPIRATION_MINUTES', 43200),
 
     /*
     |--------------------------------------------------------------------------

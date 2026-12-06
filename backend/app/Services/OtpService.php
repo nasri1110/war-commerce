@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\PhoneOtp\PhoneOtpSender;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
@@ -106,6 +107,13 @@ class OtpService
         });
 
         if ($mismatch !== null) {
+            // Kegagalan OTP dicatat (kode tidak pernah dilog) agar upaya
+            // brute-force OTP terlihat di log keamanan.
+            Log::warning('auth.otp_verify_failed', [
+                'email' => strtolower(trim($email)),
+                'type' => $type->value,
+            ]);
+
             throw $mismatch;
         }
 
@@ -234,6 +242,10 @@ class OtpService
         });
 
         if ($mismatch !== null) {
+            Log::warning('auth.phone_otp_verify_failed', [
+                'user_id' => $user->id,
+            ]);
+
             throw $mismatch;
         }
 

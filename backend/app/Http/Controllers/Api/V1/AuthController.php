@@ -12,6 +12,7 @@ use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
@@ -92,17 +93,14 @@ class AuthController extends Controller
         $type = OtpType::from($validated['type'] ?? OtpType::Register->value);
         $user = User::query()->where('email', strtolower(trim($validated['email'])))->first();
 
-        if (! $user) {
-            return $this->success(null, 'Jika email terdaftar, kode OTP akan dikirimkan.');
+        // Respons dibuat seragam untuk email terdaftar/tidak dan untuk
+        // akun yang sudah terverifikasi, agar endpoint ini tidak bisa
+        // dipakai memetakan email mana yang terdaftar (enumerasi akun).
+        if ($user && ! ($type === OtpType::Register && $user->email_verified_at !== null)) {
+            $this->otpService->send($user, $type);
         }
 
-        if ($type === OtpType::Register && $user->email_verified_at !== null) {
-            throw new ApiException('Email sudah terverifikasi. Silakan login.', 'ALREADY_VERIFIED', 422);
-        }
-
-        $this->otpService->send($user, $type);
-
-        return $this->success(null, 'Kode OTP baru telah dikirim ke email Anda.');
+        return $this->success(null, 'Jika email terdaftar, kode OTP akan dikirimkan.');
     }
 
     public function login(Request $request): JsonResponse
@@ -116,6 +114,14 @@ class AuthController extends Controller
         $user = User::query()->where('email', strtolower(trim($validated['email'])))->first();
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
+            // Catatan keamanan: kegagalan login dicatat (tanpa password)
+            // agar lonjakan credential stuffing terlihat di log.
+            Log::warning('auth.login_failed', [
+                'email' => strtolower(trim($validated['email'])),
+                'ip' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
             throw new ApiException('Email atau password salah.', 'INVALID_CREDENTIALS', 401);
         }
 
@@ -132,6 +138,13 @@ class AuthController extends Controller
         }
 
         $token = $user->createToken($validated['device_name'] ?? 'web-app')->plainTextToken;
+
+        Log::info('auth.login_succeeded', [
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'ip' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
 
         return $this->success([
             'token' => $token,
@@ -168,6 +181,12 @@ class AuthController extends Controller
         $user = User::query()->where('email', $email)->firstOrFail();
         $user->update(['password' => $validated['password']]);
         $user->tokens()->delete();
+
+        Log::info('auth.password_reset', [
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'ip' => $request->ip(),
+        ]);
 
         return $this->success(null, 'Password berhasil diperbarui. Silakan login kembali.');
     }

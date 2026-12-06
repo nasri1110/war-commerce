@@ -27,6 +27,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => EnsureUserHasRole::class,
             'verified.active' => EnsureUserIsVerifiedAndActive::class,
         ]);
+
+        // Aplikasi ini API-only (tidak ada route 'login' web). Tanpa ini,
+        // request tamu ke endpoint terproteksi tanpa header JSON membuat
+        // middleware Authenticate melempar RouteNotFoundException (500 +
+        // stack trace) saat mencoba redirect ke route login.
+        $middleware->redirectGuestsTo(
+            fn (Request $request) => $request->is('api/*') ? null : '/',
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
