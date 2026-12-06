@@ -1,7 +1,16 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch, ApiError, getStoredToken, setStoredToken, UNAUTHORIZED_EVENT } from '@/lib/api';
+import {
+  apiFetch,
+  ApiError,
+  ensureFreshAccessToken,
+  getStoredToken,
+  setStoredSession,
+  TOKEN_REFRESHED_EVENT,
+  UNAUTHORIZED_EVENT,
+  type TokenPair,
+} from '@/lib/api';
 import type { CartSummary, User } from '@/types/api';
 
 interface AuthContextValue {
@@ -9,7 +18,7 @@ interface AuthContextValue {
   token: string | null;
   cart: CartSummary | null;
   isLoading: boolean;
-  setSession: (token: string, user: User) => Promise<void>;
+  setSession: (pair: TokenPair, user: User) => Promise<void>;
   refreshMe: () => Promise<void>;
   refreshCart: () => Promise<void>;
   logout: () => Promise<void>;
@@ -24,7 +33,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   const clearSession = useCallback(() => {
-    setStoredToken(null);
+    setStoredSession(null);
     setToken(null);
     setUser(null);
     setCart(null);
@@ -59,13 +68,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const res = await apiFetch<{ user: User }>('/me', { token: stored });
-      // Sesi berubah saat request berjalan (mis. logout): hasil lama tidak boleh menghidupkan sesi.
-      if (getStoredToken() !== stored) return;
-      setToken(stored);
+      // Sesi dibersihkan saat request berjalan (mis. logout): hasil lama
+      // tidak boleh menghidupkan sesi. Token yang berubah karena refresh
+      // otomatis tetap sesi yang sama (pengguna sama), jadi pakai token
+      // terbaru dari storage.
+      const current = getStoredToken();
+      if (!current) return;
+      setToken(current);
       setUser(res.data.user);
-      await refreshCart(stored);
+      await refreshCart(current);
     } catch (err) {
-      if (getStoredToken() !== stored) return;
+      if (!getStoredToken()) return;
       // Hanya 401 yang berarti token tidak berlaku. Kegagalan jaringan sesaat
       // tidak boleh menghapus token — sesi dicoba lagi pada muat berikutnya.
       if (err instanceof ApiError && err.status === 401) {
@@ -91,12 +104,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [clearSession]);
 
+  // Access token diperbarui diam-diam oleh apiFetch (refresh otomatis):
+  // sinkronkan state token & keranjang dengan token baru.
+  useEffect(() => {
+    const onRefreshed = () => {
+      const current = getStoredToken();
+      setToken(current);
+      if (current) {
+        void refreshCart(current);
+      }
+    };
+    window.addEventListener(TOKEN_REFRESHED_EVENT, onRefreshed);
+    return () => window.removeEventListener(TOKEN_REFRESHED_EVENT, onRefreshed);
+  }, [refreshCart]);
+
+  // Refresh proaktif: perbarui access token sebelum kedaluwarsa agar
+  // alur war/checkout tidak pernah menabrak token mati di tengah jalan.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void ensureFreshAccessToken();
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
   const setSession = useCallback(
-    async (newToken: string, newUser: User) => {
-      setStoredToken(newToken);
-      setToken(newToken);
+    async (pair: TokenPair, newUser: User) => {
+      setStoredSession(pair);
+      setToken(pair.token);
       setUser(newUser);
-      await refreshCart(newToken);
+      await refreshCart(pair.token);
     },
     [refreshCart],
   );

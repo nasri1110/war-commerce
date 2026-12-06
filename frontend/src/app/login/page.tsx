@@ -21,11 +21,14 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await apiFetch<{ token: string; user: User }>('/auth/login', {
+      const res = await apiFetch<{ token: string; refresh_token: string; expires_in: number; user: User }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
-      await setSession(res.data.token, res.data.user);
+      await setSession(
+        { token: res.data.token, refresh_token: res.data.refresh_token, expires_in: res.data.expires_in },
+        res.data.user,
+      );
 
       if (res.data.user.role === 'owner') {
         router.push('/owner');

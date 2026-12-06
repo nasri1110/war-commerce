@@ -24,11 +24,14 @@ function VerifyOtpInner() {
     setMessage(null);
     setLoading(true);
     try {
-      const res = await apiFetch<{ token: string; user: User }>('/auth/verify-otp', {
+      const res = await apiFetch<{ token: string; refresh_token: string; expires_in: number; user: User }>('/auth/verify-otp', {
         method: 'POST',
         body: JSON.stringify({ email, code }),
       });
-      await setSession(res.data.token, res.data.user);
+      await setSession(
+        { token: res.data.token, refresh_token: res.data.refresh_token, expires_in: res.data.expires_in },
+        res.data.user,
+      );
       router.push('/');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Verifikasi gagal.');
