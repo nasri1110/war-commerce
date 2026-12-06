@@ -97,13 +97,17 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
     );
   }
 
+  // Finished releases stay reachable by direct link but must not look
+  // "about to open": once end_at passes, say so plainly.
+  const isFinished = new Date(event.end_at).getTime() <= (serverTime ? new Date(serverTime).getTime() : Date.now());
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col gap-4 border-b border-neutral-200 pb-6 md:flex-row md:items-end md:justify-between">
         <div>
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600">
             <span className={`h-2 w-2 rounded-full ${event.is_live_now ? 'animate-pulse bg-red-600' : 'bg-neutral-400'}`} />
-            {event.is_live_now ? 'Sedang berlangsung' : 'Segera dibuka'}
+            {event.is_live_now ? 'Sedang berlangsung' : isFinished ? 'Sudah berakhir' : 'Segera dibuka'}
           </div>
           <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-neutral-950 md:text-4xl">{event.title}</h1>
           <p className="mt-1 text-sm text-neutral-600">{event.description}</p>
@@ -116,13 +120,17 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
         </div>
 
         <div className="flex flex-col items-start gap-2.5 md:items-end">
-          <CountdownTimer
-            targetIso={event.is_live_now ? event.end_at : event.start_at}
-            serverTimeIso={serverTime}
-            label={event.is_live_now ? 'Berakhir dalam' : 'Dibuka dalam'}
-            onExpire={loadEvent}
-            size="lg"
-          />
+          {isFinished ? (
+            <span className="text-sm font-semibold text-neutral-500">Rilis telah berakhir</span>
+          ) : (
+            <CountdownTimer
+              targetIso={event.is_live_now ? event.end_at : event.start_at}
+              serverTimeIso={serverTime}
+              label={event.is_live_now ? 'Berakhir dalam' : 'Dibuka dalam'}
+              onExpire={loadEvent}
+              size="lg"
+            />
+          )}
           <button
             type="button"
             onClick={loadEvent}
@@ -191,7 +199,9 @@ export default function WarEventDetailPage({ params }: { params: Promise<{ slug:
                   className="inline-flex items-center justify-center gap-1.5 rounded bg-neutral-950 py-2.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                 >
                   {event.is_live_now && !soldOut && <Zap className="h-3.5 w-3.5" />}
-                  {!event.is_live_now
+                  {isFinished
+                    ? 'Sudah Berakhir'
+                    : !event.is_live_now
                     ? 'Belum Dibuka'
                     : soldOut
                     ? 'Habis'
