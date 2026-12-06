@@ -187,7 +187,7 @@ export function NotificationBell() {
         aria-expanded={open}
         aria-controls="notification-panel"
         className={cn(
-          'relative inline-flex items-center rounded-md border border-neutral-200 bg-white p-1.5 text-neutral-500 transition-colors hover:border-neutral-900 hover:text-neutral-950',
+          'relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-500 transition-colors hover:border-neutral-900 hover:text-neutral-950',
           open && 'border-neutral-900 text-neutral-950',
         )}
       >

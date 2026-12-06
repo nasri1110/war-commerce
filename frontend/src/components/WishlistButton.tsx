@@ -63,7 +63,7 @@ export function WishlistButton({ productId, productName, showLabel = false, clas
       title={label}
       className={cn(
         'inline-flex items-center justify-center gap-1.5 rounded border transition-colors disabled:opacity-50',
-        showLabel ? 'px-3.5 py-3.5 text-sm font-medium' : 'h-8 w-8',
+        showLabel ? 'px-3.5 py-3.5 text-sm font-medium' : 'h-9 w-9',
         active
           ? 'border-red-200 bg-red-50 text-red-600 hover:border-red-300'
           : 'border-neutral-300 bg-white text-neutral-500 hover:border-neutral-950 hover:text-neutral-950',

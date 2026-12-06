@@ -432,7 +432,7 @@ export default function CheckoutPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           {/* 1. Alamat */}
           <section className="rounded-md border border-neutral-200 bg-white p-5 space-y-4">
             <div className="flex items-center justify-between">
@@ -456,7 +456,7 @@ export default function CheckoutPage() {
                     key={addr.id}
                     type="button"
                     onClick={() => setSelectedAddressId(addr.id)}
-                    className={`rounded border p-3.5 text-left transition-colors ${
+                    className={`rounded-xl border p-3.5 text-left transition-colors ${
                       selectedAddressId === addr.id
                         ? 'border-neutral-950 bg-stone-50'
                         : 'border-neutral-200 bg-white hover:border-neutral-400'
@@ -481,14 +481,14 @@ export default function CheckoutPage() {
             )}
 
             {showNewAddress && (
-              <form onSubmit={handleSaveAddress} className="grid gap-3 rounded border border-neutral-200 bg-stone-50 p-4 sm:grid-cols-2">
+              <form onSubmit={handleSaveAddress} className="grid gap-3 rounded-xl border border-neutral-200 bg-stone-50 p-4 sm:grid-cols-2">
                 <input
                   required
                   placeholder="Label (Rumah/Kantor)"
                   aria-label="Label alamat"
                   value={newAddress.label}
                   onChange={(e) => setNewAddress({ ...newAddress, label: e.target.value })}
-                  className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 />
                 <input
                   required
@@ -496,7 +496,7 @@ export default function CheckoutPage() {
                   aria-label="Nama penerima"
                   value={newAddress.recipient_name}
                   onChange={(e) => setNewAddress({ ...newAddress, recipient_name: e.target.value })}
-                  className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 />
                 <input
                   required
@@ -504,7 +504,7 @@ export default function CheckoutPage() {
                   aria-label="Nomor telepon penerima"
                   value={newAddress.phone}
                   onChange={(e) => setNewAddress({ ...newAddress, phone: e.target.value })}
-                  className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 />
                 <input
                   required
@@ -512,7 +512,7 @@ export default function CheckoutPage() {
                   aria-label="Provinsi"
                   value={newAddress.province}
                   onChange={(e) => setNewAddress({ ...newAddress, province: e.target.value })}
-                  className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 />
                 <input
                   required
@@ -520,7 +520,7 @@ export default function CheckoutPage() {
                   aria-label="Kota atau kabupaten"
                   value={newAddress.city}
                   onChange={(e) => setNewAddress({ ...newAddress, city: e.target.value })}
-                  className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 />
                 <input
                   required
@@ -528,7 +528,7 @@ export default function CheckoutPage() {
                   aria-label="Kecamatan"
                   value={newAddress.district}
                   onChange={(e) => setNewAddress({ ...newAddress, district: e.target.value })}
-                  className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 />
                 <input
                   required
@@ -536,7 +536,7 @@ export default function CheckoutPage() {
                   aria-label="Kode pos"
                   value={newAddress.postal_code}
                   onChange={(e) => setNewAddress({ ...newAddress, postal_code: e.target.value })}
-                  className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+                  className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
                 />
                 <input
                   required
@@ -544,7 +544,7 @@ export default function CheckoutPage() {
                   aria-label="Alamat lengkap"
                   value={newAddress.full_address}
                   onChange={(e) => setNewAddress({ ...newAddress, full_address: e.target.value })}
-                  className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 sm:col-span-2"
+                  className="rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 sm:col-span-2"
                 />
                 <button
                   type="submit"
@@ -578,7 +578,7 @@ export default function CheckoutPage() {
                     key={`${opt.courier_code}-${opt.courier_service}`}
                     type="button"
                     onClick={() => setSelectedCourier(opt)}
-                    className={`flex items-center justify-between rounded border p-3 text-left transition-colors ${
+                    className={`flex items-center justify-between rounded-xl border p-3 text-left transition-colors ${
                       active ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
                     }`}
                   >
@@ -613,7 +613,7 @@ export default function CheckoutPage() {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('qris')}
-                    className={`rounded border p-4 text-left transition-colors ${
+                    className={`rounded-xl border p-4 text-left transition-colors ${
                       paymentMethod === 'qris' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
                     }`}
                   >
@@ -627,7 +627,7 @@ export default function CheckoutPage() {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('va')}
-                    className={`rounded border p-4 text-left transition-colors ${
+                    className={`rounded-xl border p-4 text-left transition-colors ${
                       paymentMethod === 'va' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
                     }`}
                   >
@@ -641,7 +641,7 @@ export default function CheckoutPage() {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('manual_transfer')}
-                    className={`rounded border p-4 text-left transition-colors ${
+                    className={`rounded-xl border p-4 text-left transition-colors ${
                       paymentMethod === 'manual_transfer' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
                     }`}
                   >
@@ -658,7 +658,7 @@ export default function CheckoutPage() {
                     type="button"
                     disabled={Boolean(codDisabledReason)}
                     onClick={() => setPaymentMethod('cod')}
-                    className={`rounded border p-4 text-left transition-colors disabled:opacity-40 ${
+                    className={`rounded-xl border p-4 text-left transition-colors disabled:opacity-40 ${
                       paymentMethod === 'cod' ? 'border-neutral-950 bg-stone-50' : 'border-neutral-200 bg-white hover:border-neutral-400'
                     }`}
                   >
@@ -706,18 +706,18 @@ export default function CheckoutPage() {
                   aria-label="Catatan pengiriman untuk penjual"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+              className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
             />
           </section>
         </div>
 
         {/* Summary */}
-        <div className="h-fit rounded-md border border-neutral-200 bg-white p-5 space-y-4">
+        <div className="h-fit min-w-0 rounded-md border border-neutral-200 bg-white p-5 space-y-4">
           <h2 className="text-sm font-semibold text-neutral-900">Ringkasan Pesanan</h2>
           <div className="space-y-2 border-b border-neutral-200 pb-3 text-xs text-neutral-600">
             {cart.items.map((it) => (
               <div key={it.id} className="flex justify-between">
-                <span className="truncate pr-2">
+                <span className="min-w-0 truncate pr-2">
                   {it.product.name} ({it.variant.name}) × {it.qty}
                 </span>
                 <span className="shrink-0 font-medium tabular-nums text-neutral-950">{formatRupiah(it.line_total)}</span>
@@ -758,7 +758,7 @@ export default function CheckoutPage() {
                   placeholder="Mis. HEMAT10"
                   aria-label="Kode kupon"
                   maxLength={50}
-                  className="min-w-0 flex-1 rounded border border-neutral-300 bg-white px-3 py-2 font-mono text-sm uppercase text-neutral-950"
+                  className="min-w-0 flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 font-mono text-sm uppercase text-neutral-950"
                 />
                 <button
                   type="button"

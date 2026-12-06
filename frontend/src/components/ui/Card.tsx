@@ -30,7 +30,7 @@ export function CardHeader({ eyebrow, title, description, actions, className }: 
         <h2 className="mt-1 font-display text-base font-semibold tracking-tight text-neutral-950">{title}</h2>
         {description && <p className="mt-1 text-sm text-neutral-500">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
+import { ProductImage } from '@/components/ui/ProductImage';
 import { useState } from 'react';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -90,9 +90,7 @@ export default function CartPage() {
               >
                 <div className="flex items-center gap-4">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded bg-neutral-100">
-                    {item.product.thumbnail_url && (
-                      <Image src={item.product.thumbnail_url} alt={item.product.name} fill sizes="64px" className="object-cover" />
-                    )}
+                    <ProductImage src={item.product.thumbnail_url} alt={item.product.name} sizes="64px" iconClassName="h-5 w-5" />
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -114,25 +112,25 @@ export default function CartPage() {
                 </div>
 
                 <div className="flex items-center justify-between gap-4 sm:justify-end">
-                  <div className="flex items-center gap-2 rounded border border-neutral-300 bg-white px-2 py-1">
+                  <div className="flex items-center gap-1 rounded-xl border border-neutral-300 bg-white p-1">
                     <button
                       type="button"
                       disabled={busyId === item.id || item.qty <= 1}
                       onClick={() => updateQty(item.id, item.qty - 1)}
-                      className="px-1.5 text-neutral-700 disabled:opacity-30"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-700 transition-colors hover:bg-stone-100 disabled:opacity-30"
                       aria-label="Kurangi jumlah"
                     >
-                      <Minus className="h-3.5 w-3.5" />
+                      <Minus className="h-4 w-4" />
                     </button>
                     <span className="min-w-6 text-center text-xs font-semibold tabular-nums">{item.qty}</span>
                     <button
                       type="button"
                       disabled={busyId === item.id}
                       onClick={() => updateQty(item.id, item.qty + 1)}
-                      className="px-1.5 text-neutral-700 disabled:opacity-30"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-700 transition-colors hover:bg-stone-100 disabled:opacity-30"
                       aria-label="Tambah jumlah"
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-4 w-4" />
                     </button>
                   </div>
 
@@ -144,7 +142,7 @@ export default function CartPage() {
                     type="button"
                     disabled={busyId === item.id}
                     onClick={() => removeItem(item.id)}
-                    className="rounded p-1.5 text-neutral-400 hover:text-red-700"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-700"
                     title="Hapus"
                     aria-label={`Hapus ${item.product.name} dari tas`}
                   >
