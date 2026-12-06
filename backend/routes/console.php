@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('war:expire-orders')->everyMinute()->withoutOverlapping();
+
+Schedule::command('war-events:close-finished')->everyMinute()->withoutOverlapping();

@@ -72,9 +72,15 @@ class CatalogController extends Controller
 
     public function warEvents(): JsonResponse
     {
+        // Finished releases (end_at in the past) drop off the landing
+        // page automatically; the 10s cache only delays that by seconds.
+        // They reappear when an admin reschedules them with a future
+        // end_at. The close-finished command also flips their status to
+        // Ended so admin lists and reports stay truthful.
         $events = Cache::remember('catalog:war-events', now()->addSeconds(10), fn () => WarEvent::query()
             ->with(['items.productVariant.product'])
             ->whereIn('status', [WarEventStatus::Active->value, WarEventStatus::Scheduled->value])
+            ->where('end_at', '>', now())
             ->orderBy('start_at')
             ->get()
             ->map(fn (WarEvent $event): array => $this->serializeWarEvent($event))
