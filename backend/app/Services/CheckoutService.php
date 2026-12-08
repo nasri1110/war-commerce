@@ -35,6 +35,7 @@ class CheckoutService
         private readonly CouponService $couponService,
         private readonly WalletService $wallet,
         private readonly LowStockNotifier $lowStock,
+        private readonly CheckoutIdempotencyService $idempotency,
     ) {}
 
     public function checkout(
@@ -50,38 +51,45 @@ class CheckoutService
         ?string $couponCode = null,
         bool $useStoreCredit = false,
     ): Order {
-        if ($idempotencyKey !== null && $idempotencyKey !== '') {
-            $cachedOrderId = Cache::get($this->idempotencyCacheKey($user->id, $idempotencyKey));
-            if ($cachedOrderId) {
-                $existing = Order::query()->with(['items', 'payment'])->find($cachedOrderId);
-                if ($existing) {
-                    return $existing;
-                }
-            }
+        $claim = $this->idempotency->claim($user, $idempotencyKey, $this->idempotency->requestHash([
+            'address_id' => $addressId,
+            'payment_method' => $paymentMethod->value,
+            'bank_code' => $bankCode !== null ? strtolower($bankCode) : null,
+            'courier_code' => strtolower($courierCode),
+            'courier_service' => strtoupper($courierService),
+            'notes' => $notes,
+            'cart_item_ids' => $cartItemIds,
+            'coupon_code' => $couponCode !== null ? strtoupper(trim($couponCode)) : null,
+            'use_store_credit' => $useStoreCredit,
+        ]));
+
+        if ($claim['replay'] !== null) {
+            return $claim['replay'];
         }
 
-        // Saklar metode pembayaran (payment_{method}_enabled): metode
-        // yang dimatikan owner ditolak sebelum stok apa pun di-reserve.
-        // Guardrail COD lama (cod_enabled_global dll.) tetap berlaku
-        // di validateCodGuardrails.
-        $this->assertPaymentMethodEnabled($paymentMethod);
-
-        // Layer 1: Per-user immediate anti-double-click lock. The TTL must
-        // outlive the slowest step inside the lock (the Midtrans charge
-        // allows a 12s HTTP timeout), otherwise the lock expires
-        // mid-checkout and a second submit can run concurrently.
-        $lock = Cache::lock("wardrop:checkout:user:{$user->id}", 30);
-        if (! $lock->acquire()) {
-            throw new ApiException(
-                'Checkout Anda sedang diproses. Mohon tunggu beberapa detik.',
-                'CHECKOUT_IN_PROGRESS',
-                429,
-            );
-        }
-
+        $idempotencyRecord = $claim['record'];
         $reservedRedisItems = [];
+        $lock = null;
 
         try {
+            // Saklar metode pembayaran (payment_{method}_enabled): metode
+            // yang dimatikan owner ditolak sebelum stok apa pun di-reserve.
+            // Guardrail COD lama (cod_enabled_global dll.) tetap berlaku
+            // di validateCodGuardrails.
+            $this->assertPaymentMethodEnabled($paymentMethod);
+
+            // Layer 1: Per-user immediate anti-double-click lock. The TTL must
+            // outlive the slowest step inside the lock (the Midtrans charge
+            // allows a 12s HTTP timeout), otherwise the lock expires
+            // mid-checkout and a second submit can run concurrently.
+            $lock = Cache::lock("wardrop:checkout:user:{$user->id}", 30);
+            if (! $lock->acquire()) {
+                throw new ApiException(
+                    'Checkout Anda sedang diproses. Mohon tunggu beberapa detik.',
+                    'CHECKOUT_IN_PROGRESS',
+                    429,
+                );
+            }
             $address = UserAddress::query()
                 ->where('user_id', $user->id)
                 ->findOrFail($addressId);
@@ -242,6 +250,7 @@ class CheckoutService
                 $notes,
                 $normalizedCouponCode,
                 $useStoreCredit,
+                $idempotencyRecord,
                 &$lowStockVariantIds,
             ): Order {
                 if ($isApprovalMode) {
@@ -463,6 +472,11 @@ class CheckoutService
                     'paid_at' => ($paidByStoreCredit && ! $isApprovalMode) ? now() : null,
                 ]);
 
+                // Kaitkan order ke klaim idempotensi di transaksi yang
+                // sama. Bila proses mati setelah commit/charge, retry
+                // menemukan order ini dan tidak membuat order kedua.
+                $this->idempotency->attachOrder($idempotencyRecord, $order);
+
                 if ($storeCreditUsed > 0) {
                     $this->wallet->debit(
                         $user,
@@ -523,13 +537,7 @@ class CheckoutService
                 ExpireUnpaidOrderJob::dispatch($order->id)->delay($order->expires_at);
             }
 
-            if ($idempotencyKey !== null && $idempotencyKey !== '') {
-                Cache::put(
-                    $this->idempotencyCacheKey($user->id, $idempotencyKey),
-                    $order->id,
-                    now()->addMinutes(10),
-                );
-            }
+            $this->idempotency->complete($idempotencyRecord, $order);
 
             // Peringatan stok menipis untuk varian reguler yang stoknya
             // baru berkurang. Dijalankan setelah transaksi commit dan
@@ -561,9 +569,14 @@ class CheckoutService
                 $this->warStock->release($reserved['id'], $reserved['qty']);
             }
 
+            // Kegagalan yang sudah pasti tidak menghasilkan checkout
+            // sukses boleh dicoba lagi dengan kunci yang sama. Record
+            // completed tidak pernah diturunkan menjadi failed.
+            $this->idempotency->fail($idempotencyRecord);
+
             throw $e;
         } finally {
-            $lock->release();
+            $lock?->release();
         }
     }
 
@@ -655,10 +668,5 @@ class CheckoutService
         $prefix = $isWar ? 'WAR' : 'REG';
 
         return sprintf('%s-%s-%s', $prefix, now()->format('Ymd'), strtoupper(Str::random(6)));
-    }
-
-    private function idempotencyCacheKey(int $userId, string $key): string
-    {
-        return 'wardrop:idempotency:'.$userId.':'.hash('sha256', $key);
     }
 }

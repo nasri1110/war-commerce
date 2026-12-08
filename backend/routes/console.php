@@ -11,3 +11,8 @@ Artisan::command('inspire', function () {
 Schedule::command('war:expire-orders')->everyMinute()->withoutOverlapping();
 
 Schedule::command('war-events:close-finished')->everyMinute()->withoutOverlapping();
+
+// Record idempotensi checkout hanya disimpan 24 jam untuk retry.
+Schedule::command('model:prune', ['--model' => [\App\Models\IdempotencyKey::class]])
+    ->daily()
+    ->withoutOverlapping();

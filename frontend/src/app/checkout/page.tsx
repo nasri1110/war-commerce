@@ -307,6 +307,15 @@ export default function CheckoutPage() {
       // Token Turnstile sudah terpakai di server (sekali pakai) — minta
       // token baru untuk percobaan berikutnya apa pun penyebab gagalnya.
       if (siteKey) resetTurnstile();
+      // Kunci dipertahankan hanya bila hasil checkout belum pasti
+      // (jaringan/timeout) atau server masih memprosesnya. Kegagalan
+      // pasti berarti percobaan berikutnya adalah niat checkout baru,
+      // apalagi bila pengguna mengubah alamat/metode/kupon.
+      const keepIdempotencyKey = err instanceof ApiError
+        && ['NETWORK_ERROR', 'TIMEOUT', 'CHECKOUT_IN_PROGRESS', 'IDEMPOTENCY_IN_PROGRESS'].includes(err.errorCode);
+      if (!keepIdempotencyKey) {
+        idempotencyKeyRef.current = null;
+      }
       if (err instanceof ApiError && err.errorCode === 'PHONE_NOT_VERIFIED') {
         // Bukan error mentah: tampilkan langkah verifikasi nomor HP inline.
         setError(null);
