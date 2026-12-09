@@ -112,6 +112,21 @@ class CategoryCrudTest extends TestCase
         $this->assertSame(2, $row['products_count']);
     }
 
+    public function test_admin_can_show_category_detail_with_active_products_count(): void
+    {
+        $category = Category::create(['name' => 'Pakaian', 'slug' => 'pakaian']);
+        $this->makeProduct($category, active: true);
+        $this->makeProduct($category, active: false);
+
+        $this->actingAs($this->admin())
+            ->getJson("/api/v1/admin/categories/{$category->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $category->id)
+            ->assertJsonPath('data.name', 'Pakaian')
+            ->assertJsonPath('data.slug', 'pakaian')
+            ->assertJsonPath('data.products_count', 1);
+    }
+
     public function test_admin_can_update_category_name_without_changing_slug(): void
     {
         $category = Category::create(['name' => 'Streetwear', 'slug' => 'streetwear']);
@@ -199,7 +214,9 @@ class CategoryCrudTest extends TestCase
         $category = Category::create(['name' => 'Pakaian', 'slug' => 'pakaian']);
         $buyer = User::factory()->create(['role' => UserRole::User]);
 
+        $this->getJson("/api/v1/admin/categories/{$category->id}")->assertStatus(401);
         $this->postJson('/api/v1/admin/categories', ['name' => 'Baru'])->assertStatus(401);
+        $this->actingAs($buyer)->getJson("/api/v1/admin/categories/{$category->id}")->assertStatus(403);
         $this->actingAs($buyer)->postJson('/api/v1/admin/categories', ['name' => 'Baru'])->assertStatus(403);
         $this->actingAs($buyer)->putJson("/api/v1/admin/categories/{$category->id}", ['name' => 'Ubah'])->assertStatus(403);
         $this->actingAs($buyer)->deleteJson("/api/v1/admin/categories/{$category->id}")->assertStatus(403);

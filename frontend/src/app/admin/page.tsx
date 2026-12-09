@@ -17,7 +17,6 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
-  Tags,
   TicketPercent,
   Trash2,
   Truck,
@@ -31,7 +30,6 @@ import {
 import { apiFetch, ApiError, type PaginationMeta } from '@/lib/api';
 import { downloadOrdersCsv } from '@/lib/exportCsv';
 import { cn, formatDateTimeID, formatRupiah } from '@/lib/format';
-import { slugifyCategoryName } from '@/lib/productForm';
 import { buildCouponPayload, formatCouponValue, getCouponStatus } from '@/lib/coupon';
 import {
   canRefund,
@@ -68,12 +66,13 @@ import {
   Textarea,
   Toast,
 } from '@/components/ui';
-import type { Category, Coupon, Order, Product, User, WarEvent } from '@/types/api';
+import type { Coupon, Order, Product, User, WarEvent } from '@/types/api';
 
-// Produk punya halaman sendiri (/admin/products); seksi lain tetap tab
-// di panel utama dan bisa dituju lewat /admin?tab=<seksi>.
-type Tab = Exclude<AdminSection, 'products'>;
-const ADMIN_TABS: Tab[] = ['orders', 'categories', 'war', 'users', 'coupons', 'reviews'];
+// Produk dan kategori punya halaman sendiri (/admin/products,
+// /admin/categories); seksi lain tetap tab di panel utama dan bisa
+// dituju lewat /admin?tab=<seksi>.
+type Tab = Exclude<AdminSection, 'products' | 'categories'>;
+const ADMIN_TABS: Tab[] = ['orders', 'war', 'users', 'coupons', 'reviews'];
 
 const WAR_STATUS_TONE: Record<WarEvent['status'], 'neutral' | 'info' | 'success' | 'dark'> = {
   draft: 'neutral',
@@ -98,25 +97,26 @@ function AdminDashboardPage() {
     ADMIN_TABS.includes(requestedTab as Tab) ? (requestedTab as Tab) : 'orders',
   );
 
-  // Sinkronkan tab dengan URL (tautan sidebar dari halaman produk,
-  // tombol back/forward). Tautan lama ?tab=products diteruskan ke
-  // halaman produk yang sekarang terpisah.
+  // Sinkronkan tab dengan URL (tautan sidebar dari halaman lain,
+  // tombol back/forward). Tautan lama ?tab=products dan
+  // ?tab=categories diteruskan ke halaman terpisahnya.
   useEffect(() => {
     if (requestedTab === 'products') {
       router.replace('/admin/products');
+    } else if (requestedTab === 'categories') {
+      router.replace('/admin/categories');
     } else if (ADMIN_TABS.includes(requestedTab as Tab) && requestedTab !== tab) {
       setTab(requestedTab as Tab);
     }
   }, [requestedTab, tab, router]);
 
   const selectSection = (section: AdminSection) => {
-    if (section === 'products') return;
+    if (section === 'products' || section === 'categories') return;
     setTab(section);
     router.replace(`/admin?tab=${section}`, { scroll: false });
   };
 
   const [orders, setOrders] = useState<Order[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [warEvents, setWarEvents] = useState<WarEvent[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
@@ -163,13 +163,6 @@ function AdminDashboardPage() {
     }
   };
 
-  // Form kategori: slug kosong berarti dibuat otomatis dari nama oleh
-  // backend; slugTouched menandai admin mengetik slug sendiri.
-  const emptyCategoryForm = () => ({ name: '', slug: '' });
-  const [categoryForm, setCategoryForm] = useState(emptyCategoryForm);
-  const [categorySlugTouched, setCategorySlugTouched] = useState(false);
-  const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
-  const [categoryToDelete, setCategoryToDelete] = useState<Category | null>(null);
 
   // Form kupon: field numerik opsional disimpan sebagai string agar
   // kosong berarti null (tanpa batas) saat dikirim ke backend.
@@ -269,12 +262,6 @@ function AdminDashboardPage() {
     );
   }, []);
 
-  // Daftar kategori dipakai tab Kategori,
-  // jadi dimuat terpisah agar bisa disegarkan setelah CRUD kategori.
-  const loadCategories = useCallback(async () => {
-    const res = await apiFetch<Category[]>('/admin/categories');
-    setCategories(res.data || []);
-  }, []);
 
   const loadCoupons = useCallback(async () => {
     const res = await apiFetch<{ data: Coupon[] }>(
@@ -304,9 +291,8 @@ function AdminDashboardPage() {
       if (orderSearch) orderParams.set('search', orderSearch);
       if (orderDateFrom) orderParams.set('date_from', orderDateFrom);
       if (orderDateTo) orderParams.set('date_to', orderDateTo);
-      const [ordRes, , warRes, usrRes] = await Promise.all([
+      const [ordRes, warRes, usrRes] = await Promise.all([
         apiFetch<{ data: Order[] }>(`/admin/orders?${orderParams.toString()}`),
-        loadCategories(),
         apiFetch<{ data: WarEvent[] }>(`/admin/war-events?page=${warPage}&per_page=${warPerPage}`),
         apiFetch<{ data: User[] }>(`/admin/users?page=${customerPage}&per_page=${customerPerPage}`),
         loadProductOptions(),
@@ -331,7 +317,7 @@ function AdminDashboardPage() {
       if (loadAllRequestRef.current !== requestId) return;
       setError(err instanceof ApiError ? err.message : 'Gagal memuat panel admin.');
     }
-  }, [statusFilter, orderSearch, orderDateFrom, orderDateTo, orderPage, orderPerPage, warPage, warPerPage, customerPage, customerPerPage, loadProductOptions, loadCategories, loadCoupons]);
+  }, [statusFilter, orderSearch, orderDateFrom, orderDateTo, orderPage, orderPerPage, warPage, warPerPage, customerPage, customerPerPage, loadProductOptions, loadCoupons]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -488,87 +474,6 @@ function AdminDashboardPage() {
   const openBatchShippingLabels = () => {
     if (selectedLabelIds.length === 0) return;
     window.open(`/admin/labels?ids=${selectedLabelIds.join(',')}`, '_blank', 'noopener');
-  };
-
-  const startEditCategory = (c: Category) => {
-    setError(null);
-    setFeedback(null);
-    setEditingCategoryId(c.id);
-    setCategoryForm({ name: c.name, slug: c.slug });
-    // Slug yang sudah ada ditampilkan apa adanya; backend hanya
-    // mengubah slug bila dikirim eksplisit.
-    setCategorySlugTouched(true);
-  };
-
-  const cancelEditCategory = () => {
-    setEditingCategoryId(null);
-    setCategoryForm(emptyCategoryForm());
-    setCategorySlugTouched(false);
-  };
-
-  const handleSubmitCategory = (e: React.FormEvent) => {
-    e.preventDefault();
-    const name = categoryForm.name.trim();
-    if (!name) {
-      setError('Nama kategori wajib diisi.');
-      return undefined;
-    }
-    const slug = categoryForm.slug.trim();
-    if (categorySlugTouched && slug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
-      setError('Slug hanya boleh huruf kecil, angka, dan tanda hubung (mis. sepatu-lari).');
-      return undefined;
-    }
-    return withBusy(async () => {
-    setError(null);
-    setFeedback(null);
-    try {
-      // Slug kosong = biarkan backend membuat dari nama (buat baru)
-      // atau mempertahankan slug lama (edit).
-      const payload: { name: string; slug?: string } = { name };
-      if (categorySlugTouched && slug) payload.slug = slug;
-      if (editingCategoryId) {
-        await apiFetch(`/admin/categories/${editingCategoryId}`, {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        });
-        setFeedback(`Kategori "${name}" diperbarui.`);
-      } else {
-        await apiFetch('/admin/categories', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        setFeedback(`Kategori "${name}" dibuat.`);
-      }
-      cancelEditCategory();
-      await loadCategories();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan kategori.');
-    }
-    });
-  };
-
-  const handleDeleteCategory = (c: Category) => {
-    setCategoryToDelete(c);
-  };
-
-  const confirmDeleteCategory = () => {
-    const c = categoryToDelete;
-    if (!c) return;
-    return withBusy(async () => {
-    setError(null);
-    setFeedback(null);
-    try {
-      await apiFetch(`/admin/categories/${c.id}`, { method: 'DELETE' });
-      if (editingCategoryId === c.id) cancelEditCategory();
-      setFeedback(`Kategori "${c.name}" dihapus.`);
-      setCategoryToDelete(null);
-      await loadCategories();
-    } catch (err) {
-      // Kategori yang masih dipakai produk aktif ditolak backend
-      // (422) — pesannya ditampilkan apa adanya sebagai toast error.
-      setError(err instanceof ApiError ? err.message : 'Gagal menghapus kategori.');
-    }
-    });
   };
 
   const couponStatus = getCouponStatus;
@@ -877,7 +782,6 @@ function AdminDashboardPage() {
       onSelectSection={selectSection}
       counts={{
         orders: orderMeta?.total ?? orders.length,
-        categories: categories.length,
         war: warMeta?.total ?? warEvents.length,
         users: customerMeta?.total ?? customers.length,
         coupons: couponMeta?.total ?? coupons.length,
@@ -1222,111 +1126,6 @@ function AdminDashboardPage() {
             disabled={busy}
           />
         </Card>
-      )}
-
-      {tab === 'categories' && (
-        <div className="grid items-start gap-6 lg:grid-cols-3">
-          <Card className="lg:sticky lg:top-24">
-            <CardHeader
-              eyebrow="Katalog"
-              title={editingCategoryId ? 'Edit Kategori' : 'Tambah Kategori Baru'}
-              description="Kategori mengelompokkan produk di katalog dan filter toko."
-              actions={
-                editingCategoryId ? (
-                  <Button size="sm" variant="secondary" onClick={cancelEditCategory}>
-                    <X className="h-3.5 w-3.5" strokeWidth={2} /> Batal Edit
-                  </Button>
-                ) : undefined
-              }
-            />
-            <form onSubmit={handleSubmitCategory} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
-              <Field label="Nama Kategori *">
-                <Input
-                  required
-                  placeholder="Mis. Sepatu Lari"
-                  value={categoryForm.name}
-                  onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
-                />
-              </Field>
-              <Field
-                label="Slug (opsional)"
-                hint={
-                  categorySlugTouched
-                    ? 'Slug dipakai di URL katalog. Huruf kecil, angka, dan tanda hubung.'
-                    : `Kosongkan untuk dibuat otomatis dari nama${categoryForm.name.trim() ? `: "${slugifyCategoryName(categoryForm.name)}"` : ''}.`
-                }
-              >
-                <Input
-                  placeholder={slugifyCategoryName(categoryForm.name) || 'sepatu-lari'}
-                  value={categorySlugTouched ? categoryForm.slug : slugifyCategoryName(categoryForm.name)}
-                  onChange={(e) => {
-                    setCategorySlugTouched(true);
-                    setCategoryForm({ ...categoryForm, slug: e.target.value });
-                  }}
-                />
-              </Field>
-              <Button type="submit" className="w-full" disabled={busy}>
-                {editingCategoryId ? (
-                  <>
-                    <CheckCheck className="h-4 w-4" strokeWidth={2} /> Simpan Perubahan
-                  </>
-                ) : (
-                  <>
-                    <Plus className="h-4 w-4" strokeWidth={2} /> Tambah Kategori
-                  </>
-                )}
-              </Button>
-            </form>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader
-              eyebrow="Katalog"
-              title="Daftar Kategori"
-              description="Kategori yang masih dipakai produk aktif tidak bisa dihapus."
-            />
-            <div className="mt-5 border-t border-neutral-100">
-              <div className="hidden grid-cols-[1.4fr_1.2fr_0.6fr_auto] gap-4 px-5 py-3 sm:grid sm:px-6" aria-hidden="true">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Kategori</span>
-                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Slug</span>
-                <span className="text-right text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Produk Aktif</span>
-                <span className="w-44 text-right text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Aksi</span>
-              </div>
-              <div className="divide-y divide-neutral-100">
-                {categories.length === 0 && (
-                  <EmptyState
-                    icon={Tags}
-                    title="Belum ada kategori"
-                    description="Buat kategori pertama lewat form di samping agar produk bisa dikelompokkan."
-                  />
-                )}
-                {categories.map((c) => (
-                  <div
-                    key={c.id}
-                    className="grid items-center gap-3 px-5 py-4 transition-colors duration-150 hover:bg-stone-50/70 sm:grid-cols-[1.4fr_1.2fr_0.6fr_auto] sm:gap-4 sm:px-6"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-950 font-display text-xs font-semibold uppercase text-brass-300">
-                        {c.name.slice(0, 2)}
-                      </span>
-                      <div className="truncate font-semibold text-neutral-950">{c.name}</div>
-                    </div>
-                    <div className="truncate font-mono text-xs text-neutral-500">{c.slug}</div>
-                    <div className="text-sm font-semibold tabular-nums text-neutral-950 sm:text-right">{c.products_count ?? 0}</div>
-                    <div className="flex gap-2 sm:w-44 sm:justify-end">
-                      <Button size="sm" variant="secondary" onClick={() => startEditCategory(c)} disabled={busy}>
-                        <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Edit
-                      </Button>
-                      <Button size="sm" variant="dangerSoft" onClick={() => handleDeleteCategory(c)} disabled={busy}>
-                        <Trash2 className="h-3.5 w-3.5" strokeWidth={2} /> Hapus
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Card>
-        </div>
       )}
 
       {tab === 'war' && (
@@ -2000,16 +1799,6 @@ function AdminDashboardPage() {
       )}
 
       {tab === 'reviews' && <AdminReviewsPanel />}
-
-      <ConfirmModal
-        open={categoryToDelete !== null}
-        title="Hapus kategori?"
-        description={`Kategori "${categoryToDelete?.name ?? ''}" akan dihapus permanen. Bila masih dipakai produk aktif, penghapusan akan ditolak — pindahkan atau nonaktifkan produknya terlebih dahulu.`}
-        confirmLabel="Hapus Kategori"
-        busy={busy}
-        onConfirm={confirmDeleteCategory}
-        onClose={() => setCategoryToDelete(null)}
-      />
 
       <ConfirmModal
         open={warToDelete !== null}

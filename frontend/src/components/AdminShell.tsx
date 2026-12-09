@@ -44,8 +44,9 @@ const COUNT_ENDPOINTS: Partial<Record<AdminSection, string>> = {
 /**
  * Kerangka bersama semua halaman admin: sidebar di kiri, konten di kanan.
  *
- * Produk adalah halaman tersendiri (/admin/products), seksi lain masih
- * berupa tab di panel utama (/admin?tab=...). Badge jumlah diambil dari
+ * Produk dan kategori adalah halaman tersendiri (/admin/products,
+ * /admin/categories), seksi lain masih berupa tab di panel utama
+ * (/admin?tab=...). Badge jumlah diambil dari
  * halaman pemanggil bila sudah diketahui; sisanya dimuat ringan di sini
  * agar sidebar konsisten di halaman mana pun.
  */
@@ -104,6 +105,12 @@ export function AdminShell({ active, counts, onSelectSection, children }: AdminS
 
   const mergedCounts: AdminCounts = { ...fetchedCounts, ...counts };
 
+  // Seksi yang sudah punya halaman sendiri; sisanya tab panel utama.
+  const pageHrefs: Partial<Record<AdminSection, string>> = {
+    products: '/admin/products',
+    categories: '/admin/categories',
+  };
+
   const sectionItem = (
     id: AdminSection,
     label: string,
@@ -113,9 +120,9 @@ export function AdminShell({ active, counts, onSelectSection, children }: AdminS
     label,
     icon,
     count: mergedCounts[id],
-    // Di panel utama seksi non-produk adalah tombol tab; dari halaman
-    // lain (mis. produk) menu yang sama menjadi tautan ke tab tersebut.
-    href: onSelectSection && id !== 'products' ? undefined : id === 'products' ? '/admin/products' : `/admin?tab=${id}`,
+    // Di panel utama seksi tab adalah tombol; dari halaman lain menu
+    // yang sama menjadi tautan ke tab tersebut.
+    href: pageHrefs[id] ?? (onSelectSection ? undefined : `/admin?tab=${id}`),
   });
 
   return (

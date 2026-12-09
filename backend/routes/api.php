@@ -132,6 +132,7 @@ Route::middleware(['auth:sanctum', 'token.access', 'verified.active'])->group(fu
     // Admin & Owner Operations
     Route::prefix('admin')->middleware('role:admin,owner')->group(function (): void {
         Route::get('/categories', [AdminCategoryController::class, 'index']);
+        Route::get('/categories/{id}', [AdminCategoryController::class, 'show']);
         Route::post('/categories', [AdminCategoryController::class, 'store']);
         Route::put('/categories/{id}', [AdminCategoryController::class, 'update']);
         Route::delete('/categories/{id}', [AdminCategoryController::class, 'destroy']);

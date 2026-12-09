@@ -34,6 +34,20 @@ class CategoryController extends Controller
         return $this->success($categories);
     }
 
+    /**
+     * Detail satu kategori untuk halaman edit terpisah
+     * (/admin/categories/{id}/edit), termasuk products_count yang sama
+     * seperti daftar.
+     */
+    public function show(int $id): JsonResponse
+    {
+        $category = Category::query()
+            ->withCount(['products' => fn ($q) => $q->where('is_active', true)])
+            ->findOrFail($id);
+
+        return $this->success($category);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
