@@ -15,6 +15,9 @@ docker compose up -d --build
 # tidak membuat container ter-recreate otomatis, jadi paksa recreate
 # agar dev server membaca konfigurasi terbaru.
 docker compose up -d --force-recreate frontend
+# Backend yang ter-recreate dapat IP baru; restart nginx agar upstream
+# FastCGI tidak menunjuk IP lama (penyebab 502 di semua endpoint API).
+docker compose restart nginx
 
 echo "==> [3/6] migrate"
 docker compose exec backend php artisan migrate --force
