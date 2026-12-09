@@ -23,15 +23,31 @@ class CouponController extends Controller
     {
         $validated = $request->validate([
             'per_page' => ['sometimes', 'integer', 'min:5', 'max:100'],
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
         ]);
 
         $query = Coupon::query()->latest('id');
 
-        if ($search = trim((string) $request->query('search', ''))) {
-            $query->where('code', 'like', '%'.strtoupper($search).'%');
+        $search = trim((string) ($validated['search'] ?? ''));
+        if ($search !== '') {
+            // Pencarian kode case-insensitive yang portabel (LOWER di
+            // kedua sisi untuk SQLite/PostgreSQL); wildcard LIKE
+            // di-escape agar "_" pada kode kupon dicari apa adanya,
+            // bukan sebagai pola satu karakter apa pun.
+            $pattern = '%'.mb_strtolower(addcslashes($search, '%_\\')).'%';
+            $query->whereRaw("LOWER(code) LIKE ? ESCAPE '\\'", [$pattern]);
         }
 
         return $this->paginated($query->paginate($validated['per_page'] ?? 15));
+    }
+
+    /**
+     * Detail satu kupon untuk halaman edit terpisah
+     * (/admin/coupons/{id}/edit).
+     */
+    public function show(int $id): JsonResponse
+    {
+        return $this->success(Coupon::query()->findOrFail($id));
     }
 
     public function store(Request $request): JsonResponse

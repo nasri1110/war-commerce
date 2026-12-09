@@ -17,7 +17,6 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
-  TicketPercent,
   Trash2,
   Truck,
   Undo2,
@@ -30,7 +29,6 @@ import {
 import { apiFetch, ApiError, type PaginationMeta } from '@/lib/api';
 import { downloadOrdersCsv } from '@/lib/exportCsv';
 import { cn, formatDateTimeID, formatRupiah } from '@/lib/format';
-import { buildCouponPayload, formatCouponValue, getCouponStatus } from '@/lib/coupon';
 import {
   canRefund,
   describeRefundMethod,
@@ -62,17 +60,16 @@ import {
   Pagination,
   ProgressBar,
   Select,
-  Switch,
   Textarea,
   Toast,
 } from '@/components/ui';
-import type { Coupon, Order, Product, User, WarEvent } from '@/types/api';
+import type { Order, Product, User, WarEvent } from '@/types/api';
 
-// Produk dan kategori punya halaman sendiri (/admin/products,
-// /admin/categories); seksi lain tetap tab di panel utama dan bisa
-// dituju lewat /admin?tab=<seksi>.
-type Tab = Exclude<AdminSection, 'products' | 'categories'>;
-const ADMIN_TABS: Tab[] = ['orders', 'war', 'users', 'coupons', 'reviews'];
+// Produk, kategori, dan kupon punya halaman sendiri (/admin/products,
+// /admin/categories, /admin/coupons); seksi lain tetap tab di panel
+// utama dan bisa dituju lewat /admin?tab=<seksi>.
+type Tab = Exclude<AdminSection, 'products' | 'categories' | 'coupons'>;
+const ADMIN_TABS: Tab[] = ['orders', 'war', 'users', 'reviews'];
 
 const WAR_STATUS_TONE: Record<WarEvent['status'], 'neutral' | 'info' | 'success' | 'dark'> = {
   draft: 'neutral',
@@ -98,20 +95,22 @@ function AdminDashboardPage() {
   );
 
   // Sinkronkan tab dengan URL (tautan sidebar dari halaman lain,
-  // tombol back/forward). Tautan lama ?tab=products dan
-  // ?tab=categories diteruskan ke halaman terpisahnya.
+  // tombol back/forward). Tautan lama ?tab=products, ?tab=categories,
+  // dan ?tab=coupons diteruskan ke halaman terpisahnya.
   useEffect(() => {
     if (requestedTab === 'products') {
       router.replace('/admin/products');
     } else if (requestedTab === 'categories') {
       router.replace('/admin/categories');
+    } else if (requestedTab === 'coupons') {
+      router.replace('/admin/coupons');
     } else if (ADMIN_TABS.includes(requestedTab as Tab) && requestedTab !== tab) {
       setTab(requestedTab as Tab);
     }
   }, [requestedTab, tab, router]);
 
   const selectSection = (section: AdminSection) => {
-    if (section === 'products' || section === 'categories') return;
+    if (section === 'products' || section === 'categories' || section === 'coupons') return;
     setTab(section);
     router.replace(`/admin?tab=${section}`, { scroll: false });
   };
@@ -119,10 +118,6 @@ function AdminDashboardPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [warEvents, setWarEvents] = useState<WarEvent[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
-  const [coupons, setCoupons] = useState<Coupon[]>([]);
-  const [couponPage, setCouponPage] = useState(1);
-  const [couponPerPage, setCouponPerPage] = useState(15);
-  const [couponMeta, setCouponMeta] = useState<PaginationMeta | null>(null);
   // Opsi varian untuk form war: diambil terpisah (per_page besar) agar
   // dropdown tidak menyusut mengikuti halaman tabel produk.
   const [productOptions, setProductOptions] = useState<Product[]>([]);
@@ -164,37 +159,6 @@ function AdminDashboardPage() {
   };
 
 
-  // Form kupon: field numerik opsional disimpan sebagai string agar
-  // kosong berarti null (tanpa batas) saat dikirim ke backend.
-  type CouponForm = {
-    code: string;
-    type: 'percent' | 'fixed';
-    value: string;
-    min_purchase: string;
-    max_discount: string;
-    quota: string;
-    per_user_limit: string;
-    starts_at: string;
-    expires_at: string;
-    is_active: boolean;
-    applies_to: 'all' | 'regular_only';
-  };
-  const emptyCouponForm = (): CouponForm => ({
-    code: '',
-    type: 'percent',
-    value: '10',
-    min_purchase: '0',
-    max_discount: '',
-    quota: '',
-    per_user_limit: '',
-    starts_at: '',
-    expires_at: '',
-    is_active: true,
-    applies_to: 'all',
-  });
-  const [couponForm, setCouponForm] = useState<CouponForm>(emptyCouponForm);
-  const [editingCouponId, setEditingCouponId] = useState<number | null>(null);
-  const [couponToDelete, setCouponToDelete] = useState<Coupon | null>(null);
 
   type WarItemForm = {
     id?: number;
@@ -263,19 +227,6 @@ function AdminDashboardPage() {
   }, []);
 
 
-  const loadCoupons = useCallback(async () => {
-    const res = await apiFetch<{ data: Coupon[] }>(
-      `/admin/coupons?page=${couponPage}&per_page=${couponPerPage}`,
-    );
-    const items = res.data.data || [];
-    const meta = res.meta.pagination ?? null;
-    if (items.length === 0 && meta && meta.total > 0 && couponPage > 1) {
-      setCouponPage(couponPage - 1);
-      return;
-    }
-    setCoupons(items);
-    setCouponMeta(meta);
-  }, [couponPage, couponPerPage]);
 
   // Penjaga urutan yang sama untuk pemuatan panel (pesanan/rilis/customer).
   const loadAllRequestRef = useRef(0);
@@ -296,7 +247,6 @@ function AdminDashboardPage() {
         apiFetch<{ data: WarEvent[] }>(`/admin/war-events?page=${warPage}&per_page=${warPerPage}`),
         apiFetch<{ data: User[] }>(`/admin/users?page=${customerPage}&per_page=${customerPerPage}`),
         loadProductOptions(),
-        loadCoupons(),
       ]);
       if (loadAllRequestRef.current !== requestId) return;
       // Halaman rilis bisa menjadi kosong setelah event terakhir di
@@ -317,7 +267,7 @@ function AdminDashboardPage() {
       if (loadAllRequestRef.current !== requestId) return;
       setError(err instanceof ApiError ? err.message : 'Gagal memuat panel admin.');
     }
-  }, [statusFilter, orderSearch, orderDateFrom, orderDateTo, orderPage, orderPerPage, warPage, warPerPage, customerPage, customerPerPage, loadProductOptions, loadCoupons]);
+  }, [statusFilter, orderSearch, orderDateFrom, orderDateTo, orderPage, orderPerPage, warPage, warPerPage, customerPage, customerPerPage, loadProductOptions]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -474,111 +424,6 @@ function AdminDashboardPage() {
   const openBatchShippingLabels = () => {
     if (selectedLabelIds.length === 0) return;
     window.open(`/admin/labels?ids=${selectedLabelIds.join(',')}`, '_blank', 'noopener');
-  };
-
-  const couponStatus = getCouponStatus;
-  const couponValueLabel = formatCouponValue;
-
-  const startEditCoupon = (c: Coupon) => {
-    setError(null);
-    setFeedback(null);
-    setEditingCouponId(c.id);
-    setCouponForm({
-      code: c.code,
-      type: c.type,
-      value: String(c.value),
-      min_purchase: String(c.min_purchase),
-      max_discount: c.max_discount === null ? '' : String(c.max_discount),
-      quota: c.quota === null ? '' : String(c.quota),
-      per_user_limit: c.per_user_limit === null ? '' : String(c.per_user_limit),
-      starts_at: c.starts_at ? toLocalInput(c.starts_at) : '',
-      expires_at: c.expires_at ? toLocalInput(c.expires_at) : '',
-      is_active: c.is_active,
-      applies_to: c.applies_to,
-    });
-  };
-
-  const cancelEditCoupon = () => {
-    setEditingCouponId(null);
-    setCouponForm(emptyCouponForm());
-  };
-
-  const handleSubmitCoupon = (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = couponForm.code.trim().toUpperCase();
-    if (!code) {
-      setError('Kode kupon wajib diisi.');
-      return undefined;
-    }
-    const value = Number(couponForm.value);
-    if (!Number.isInteger(value) || value <= 0) {
-      setError('Nilai kupon harus bilangan bulat lebih besar dari 0.');
-      return undefined;
-    }
-    if (couponForm.type === 'percent' && value > 100) {
-      setError('Nilai kupon persen maksimal 100.');
-      return undefined;
-    }
-    return withBusy(async () => {
-    setError(null);
-    setFeedback(null);
-    try {
-      const payload = buildCouponPayload(couponForm);
-      if (editingCouponId) {
-        await apiFetch(`/admin/coupons/${editingCouponId}`, {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        });
-        setFeedback(`Kupon "${code}" diperbarui.`);
-      } else {
-        await apiFetch('/admin/coupons', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        setFeedback(`Kupon "${code}" dibuat.`);
-      }
-      cancelEditCoupon();
-      await loadCoupons();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan kupon.');
-    }
-    });
-  };
-
-  const handleToggleCouponActive = (c: Coupon) =>
-    withBusy(async () => {
-    setError(null);
-    setFeedback(null);
-    try {
-      await apiFetch(`/admin/coupons/${c.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ is_active: !c.is_active }),
-      });
-      setFeedback(`Kupon "${c.code}" ${c.is_active ? 'dinonaktifkan' : 'diaktifkan'}.`);
-      await loadCoupons();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal mengubah status kupon.');
-    }
-    });
-
-  const confirmDeleteCoupon = () => {
-    const c = couponToDelete;
-    if (!c) return;
-    return withBusy(async () => {
-    setError(null);
-    setFeedback(null);
-    try {
-      await apiFetch(`/admin/coupons/${c.id}`, { method: 'DELETE' });
-      if (editingCouponId === c.id) cancelEditCoupon();
-      setFeedback(`Kupon "${c.code}" dihapus.`);
-      setCouponToDelete(null);
-      await loadCoupons();
-    } catch (err) {
-      // Kupon yang sudah dipakai ditolak backend (422) — pesannya
-      // ditampilkan apa adanya; sarannya adalah menonaktifkan kupon.
-      setError(err instanceof ApiError ? err.message : 'Gagal menghapus kupon.');
-    }
-    });
   };
 
   const handleSubmitWar = (e: React.FormEvent) => {
@@ -784,7 +629,6 @@ function AdminDashboardPage() {
         orders: orderMeta?.total ?? orders.length,
         war: warMeta?.total ?? warEvents.length,
         users: customerMeta?.total ?? customers.length,
-        coupons: couponMeta?.total ?? coupons.length,
       }}
     >
       <PageHeader
@@ -1575,229 +1419,6 @@ function AdminDashboardPage() {
         </Card>
       )}
 
-      {tab === 'coupons' && (
-        <div className="grid items-start gap-6 lg:grid-cols-3">
-          <Card className="lg:sticky lg:top-24">
-            <CardHeader
-              eyebrow="Promosi"
-              title={editingCouponId ? 'Edit Kupon' : 'Buat Kupon Baru'}
-              description="Diskon dihitung server dari subtotal produk. Kuota terpakai saat checkout dan kembali bila pesanan batal."
-              actions={
-                editingCouponId ? (
-                  <Button size="sm" variant="secondary" onClick={cancelEditCoupon}>
-                    <X className="h-3.5 w-3.5" strokeWidth={2} /> Batal Edit
-                  </Button>
-                ) : undefined
-              }
-            />
-            <form onSubmit={handleSubmitCoupon} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
-              <Field label="Kode Kupon *" hint="Huruf, angka, tanda hubung, garis bawah. Disimpan huruf besar.">
-                <Input
-                  required
-                  placeholder="Mis. HEMAT10"
-                  value={couponForm.code}
-                  onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
-                  maxLength={50}
-                  className="font-mono uppercase"
-                />
-              </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Tipe *">
-                  <Select
-                    value={couponForm.type}
-                    onChange={(e) =>
-                      setCouponForm({ ...couponForm, type: e.target.value as CouponForm['type'] })
-                    }
-                    className="py-2 text-xs"
-                    aria-label="Tipe kupon"
-                  >
-                    <option value="percent">Persen (%)</option>
-                    <option value="fixed">Nominal (Rp)</option>
-                  </Select>
-                </Field>
-                <Field label={couponForm.type === 'percent' ? 'Nilai (%) *' : 'Nilai (Rp) *'}>
-                  <Input
-                    type="number"
-                    required
-                    min={1}
-                    max={couponForm.type === 'percent' ? 100 : undefined}
-                    value={couponForm.value}
-                    onChange={(e) => setCouponForm({ ...couponForm, value: e.target.value })}
-                    className="py-2 text-xs tabular-nums"
-                  />
-                </Field>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Min. Belanja (Rp)">
-                  <Input
-                    type="number"
-                    min={0}
-                    value={couponForm.min_purchase}
-                    onChange={(e) => setCouponForm({ ...couponForm, min_purchase: e.target.value })}
-                    className="py-2 text-xs tabular-nums"
-                  />
-                </Field>
-                {couponForm.type === 'percent' && (
-                  <Field label="Maks. Diskon (Rp)" hint="Kosong = tanpa batas">
-                    <Input
-                      type="number"
-                      min={1}
-                      value={couponForm.max_discount}
-                      onChange={(e) => setCouponForm({ ...couponForm, max_discount: e.target.value })}
-                      className="py-2 text-xs tabular-nums"
-                    />
-                  </Field>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Kuota Total" hint="Kosong = tanpa batas">
-                  <Input
-                    type="number"
-                    min={1}
-                    value={couponForm.quota}
-                    onChange={(e) => setCouponForm({ ...couponForm, quota: e.target.value })}
-                    className="py-2 text-xs tabular-nums"
-                  />
-                </Field>
-                <Field label="Batas / Pengguna" hint="Kosong = tanpa batas">
-                  <Input
-                    type="number"
-                    min={1}
-                    value={couponForm.per_user_limit}
-                    onChange={(e) => setCouponForm({ ...couponForm, per_user_limit: e.target.value })}
-                    className="py-2 text-xs tabular-nums"
-                  />
-                </Field>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Mulai Berlaku">
-                  <Input
-                    type="datetime-local"
-                    value={couponForm.starts_at}
-                    onChange={(e) => setCouponForm({ ...couponForm, starts_at: e.target.value })}
-                    className="py-2 text-xs"
-                  />
-                </Field>
-                <Field label="Berakhir">
-                  <Input
-                    type="datetime-local"
-                    value={couponForm.expires_at}
-                    onChange={(e) => setCouponForm({ ...couponForm, expires_at: e.target.value })}
-                    className="py-2 text-xs"
-                  />
-                </Field>
-              </div>
-              <Field label="Berlaku Untuk">
-                <Select
-                  value={couponForm.applies_to}
-                  onChange={(e) =>
-                    setCouponForm({ ...couponForm, applies_to: e.target.value as CouponForm['applies_to'] })
-                  }
-                  className="py-2 text-xs"
-                  aria-label="Cakupan kupon"
-                >
-                  <option value="all">Semua Produk (termasuk rilis)</option>
-                  <option value="regular_only">Produk Reguler Saja</option>
-                </Select>
-              </Field>
-              <Switch
-                checked={couponForm.is_active}
-                onChange={(checked) => setCouponForm({ ...couponForm, is_active: checked })}
-                label="Kupon aktif"
-                description="Kupon nonaktif ditolak saat preview dan checkout."
-              />
-              <Button type="submit" className="w-full" disabled={busy}>
-                {editingCouponId ? (
-                  <>
-                    <CheckCheck className="h-4 w-4" strokeWidth={2} /> Simpan Perubahan
-                  </>
-                ) : (
-                  <>
-                    <TicketPercent className="h-4 w-4" strokeWidth={2} /> Buat Kupon
-                  </>
-                )}
-              </Button>
-            </form>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader
-              eyebrow="Promosi"
-              title="Daftar Kupon"
-              description="Kupon yang sudah pernah dipakai tidak bisa dihapus — nonaktifkan sebagai gantinya."
-            />
-            <div className="mt-5 divide-y divide-neutral-100 border-t border-neutral-100">
-              {coupons.length === 0 && (
-                <EmptyState
-                  icon={TicketPercent}
-                  title="Belum ada kupon"
-                  description="Buat kupon pertama lewat form di samping untuk mulai memberi diskon saat checkout."
-                />
-              )}
-              {coupons.map((c) => {
-                const status = couponStatus(c);
-                const quotaPct =
-                  c.quota !== null && c.quota > 0 ? Math.round((c.used_count / c.quota) * 100) : 0;
-                return (
-                  <div key={c.id} className="space-y-3 px-5 py-4 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-mono text-sm font-semibold tracking-tight text-neutral-950">{c.code}</span>
-                          <Badge tone={status.tone}>{status.label}</Badge>
-                          {c.applies_to === 'regular_only' && <Badge tone="info">Reguler Saja</Badge>}
-                        </div>
-                        <p className="mt-1 text-xs text-neutral-500">
-                          Diskon {couponValueLabel(c)} • Min. belanja {formatRupiah(c.min_purchase)}
-                          {c.per_user_limit !== null ? ` • Maks ${c.per_user_limit}×/pengguna` : ''}
-                          {c.starts_at ? ` • Mulai ${formatDateTimeID(c.starts_at)}` : ''}
-                          {c.expires_at ? ` • Berakhir ${formatDateTimeID(c.expires_at)}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button size="sm" variant="secondary" onClick={() => startEditCoupon(c)} disabled={busy}>
-                          <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant={c.is_active ? 'dangerSoft' : 'successSoft'}
-                          onClick={() => handleToggleCouponActive(c)}
-                          disabled={busy}
-                        >
-                          {c.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-                        </Button>
-                        <Button size="sm" variant="dangerSoft" onClick={() => setCouponToDelete(c)} disabled={busy}>
-                          <Trash2 className="h-3.5 w-3.5" strokeWidth={2} /> Hapus
-                        </Button>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-[11px] font-medium tabular-nums text-neutral-500">
-                        Terpakai {c.used_count}
-                        {c.quota !== null ? `/${c.quota}` : ' (tanpa batas kuota)'}
-                      </span>
-                      {c.quota !== null && (
-                        <ProgressBar pct={quotaPct} tone={quotaPct >= 100 ? 'danger' : 'dark'} className="max-w-48 flex-1" />
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <Pagination
-              meta={couponMeta}
-              onPageChange={setCouponPage}
-              onPerPageChange={(n) => {
-                setCouponPerPage(n);
-                setCouponPage(1);
-              }}
-              itemLabel="kupon"
-              disabled={busy}
-            />
-          </Card>
-        </div>
-      )}
-
       {tab === 'reviews' && <AdminReviewsPanel />}
 
       <ConfirmModal
@@ -1808,16 +1429,6 @@ function AdminDashboardPage() {
         busy={busy}
         onConfirm={confirmDeleteWar}
         onClose={() => setWarToDelete(null)}
-      />
-
-      <ConfirmModal
-        open={couponToDelete !== null}
-        title="Hapus kupon?"
-        description={`Kupon "${couponToDelete?.code ?? ''}" akan dihapus permanen. Bila kupon sudah pernah dipakai, penghapusan akan ditolak — nonaktifkan kupon sebagai gantinya.`}
-        confirmLabel="Hapus Kupon"
-        busy={busy}
-        onConfirm={confirmDeleteCoupon}
-        onClose={() => setCouponToDelete(null)}
       />
 
       <ConfirmModal

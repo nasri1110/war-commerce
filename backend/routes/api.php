@@ -137,6 +137,7 @@ Route::middleware(['auth:sanctum', 'token.access', 'verified.active'])->group(fu
         Route::put('/categories/{id}', [AdminCategoryController::class, 'update']);
         Route::delete('/categories/{id}', [AdminCategoryController::class, 'destroy']);
         Route::get('/coupons', [AdminCouponController::class, 'index']);
+        Route::get('/coupons/{id}', [AdminCouponController::class, 'show']);
         Route::post('/coupons', [AdminCouponController::class, 'store']);
         Route::put('/coupons/{id}', [AdminCouponController::class, 'update']);
         Route::delete('/coupons/{id}', [AdminCouponController::class, 'destroy']);

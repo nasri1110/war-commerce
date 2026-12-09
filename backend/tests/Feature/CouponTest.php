@@ -134,6 +134,50 @@ class CouponTest extends TestCase
         $this->assertDatabaseHas('coupons', ['id' => $coupon->id]);
     }
 
+    public function test_admin_can_show_coupon_detail_and_search_by_code(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $buyer = User::factory()->create(['role' => UserRole::User]);
+
+        $coupon = Coupon::create([
+            'code' => 'HEMAT_10', 'type' => 'percent', 'value' => 10,
+            'min_purchase' => 100000, 'quota' => 5, 'used_count' => 2, 'is_active' => true,
+        ]);
+        Coupon::create(['code' => 'HEMATX10', 'type' => 'fixed', 'value' => 5000]);
+        Coupon::create(['code' => 'ONGKIR', 'type' => 'fixed', 'value' => 9000]);
+
+        // Detail untuk halaman edit: admin boleh, pembeli ditolak,
+        // id tidak dikenal 404.
+        $this->actingAs($buyer)->getJson("/api/v1/admin/coupons/{$coupon->id}")
+            ->assertStatus(403);
+        $this->actingAs($admin)->getJson("/api/v1/admin/coupons/{$coupon->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $coupon->id)
+            ->assertJsonPath('data.code', 'HEMAT_10')
+            ->assertJsonPath('data.used_count', 2)
+            ->assertJsonPath('data.quota', 5);
+        $this->actingAs($admin)->getJson('/api/v1/admin/coupons/999999')
+            ->assertStatus(404);
+
+        // Pencarian kode case-insensitive.
+        $this->actingAs($admin)->getJson('/api/v1/admin/coupons?search=ongkir')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data.data')
+            ->assertJsonPath('data.data.0.code', 'ONGKIR');
+
+        // "_" adalah karakter kode yang sah, bukan wildcard LIKE:
+        // mencari HEMAT_10 tidak boleh ikut menangkap HEMATX10.
+        $this->actingAs($admin)->getJson('/api/v1/admin/coupons?search='.urlencode('hemat_10'))
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data.data')
+            ->assertJsonPath('data.data.0.code', 'HEMAT_10');
+
+        // "%" juga literal, bukan "semua kupon".
+        $this->actingAs($admin)->getJson('/api/v1/admin/coupons?search='.urlencode('%'))
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'data.data');
+    }
+
     // -----------------------------------------------------------------
     // Preview
     // -----------------------------------------------------------------

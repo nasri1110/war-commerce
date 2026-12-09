@@ -44,8 +44,9 @@ const COUNT_ENDPOINTS: Partial<Record<AdminSection, string>> = {
 /**
  * Kerangka bersama semua halaman admin: sidebar di kiri, konten di kanan.
  *
- * Produk dan kategori adalah halaman tersendiri (/admin/products,
- * /admin/categories), seksi lain masih berupa tab di panel utama
+ * Produk, kategori, dan kupon adalah halaman tersendiri
+ * (/admin/products, /admin/categories, /admin/coupons), seksi lain
+ * masih berupa tab di panel utama
  * (/admin?tab=...). Badge jumlah diambil dari
  * halaman pemanggil bila sudah diketahui; sisanya dimuat ringan di sini
  * agar sidebar konsisten di halaman mana pun.
@@ -109,6 +110,7 @@ export function AdminShell({ active, counts, onSelectSection, children }: AdminS
   const pageHrefs: Partial<Record<AdminSection, string>> = {
     products: '/admin/products',
     categories: '/admin/categories',
+    coupons: '/admin/coupons',
   };
 
   const sectionItem = (
