@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useId, useState } from 'react';
 import { ChevronDown, Menu, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/format';
@@ -9,12 +10,14 @@ export interface AdminSidebarItem<T extends string> {
   label: string;
   count?: number;
   icon: LucideIcon;
+  /** Bila ada, menu dirender sebagai tautan halaman (bukan tombol tab). */
+  href?: string;
 }
 
 interface AdminSidebarProps<T extends string> {
   items: AdminSidebarItem<T>[];
   active: T;
-  onChange: (id: T) => void;
+  onChange?: (id: T) => void;
 }
 
 /**
@@ -30,7 +33,7 @@ export function AdminSidebar<T extends string>({ items, active, onChange }: Admi
   const activeItem = items.find((item) => item.id === active);
 
   const selectItem = (id: T) => {
-    onChange(id);
+    onChange?.(id);
     setMobileOpen(false);
   };
 
@@ -77,36 +80,54 @@ export function AdminSidebar<T extends string>({ items, active, onChange }: Admi
             const Icon = item.icon;
             const isActive = active === item.id;
 
+            const className = cn(
+              'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-950 focus-visible:ring-offset-2',
+              isActive
+                ? 'bg-neutral-950 text-white shadow-soft'
+                : 'text-neutral-600 hover:bg-stone-100 hover:text-neutral-950',
+            );
+            const content = (
+              <>
+                <Icon
+                  className={cn('h-4 w-4 shrink-0', isActive ? 'text-brass-300' : 'text-neutral-400')}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {typeof item.count === 'number' && (
+                  <span
+                    className={cn(
+                      'rounded-full px-2 py-0.5 text-[10px] font-bold leading-none tabular-nums',
+                      isActive ? 'bg-brass-400/90 text-neutral-950' : 'bg-stone-100 text-neutral-500',
+                    )}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </>
+            );
+
             return (
               <li key={item.id}>
-                <button
-                  type="button"
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => selectItem(item.id)}
-                  className={cn(
-                    'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-950 focus-visible:ring-offset-2',
-                    isActive
-                      ? 'bg-neutral-950 text-white shadow-soft'
-                      : 'text-neutral-600 hover:bg-stone-100 hover:text-neutral-950',
-                  )}
-                >
-                  <Icon
-                    className={cn('h-4 w-4 shrink-0', isActive ? 'text-brass-300' : 'text-neutral-400')}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  {typeof item.count === 'number' && (
-                    <span
-                      className={cn(
-                        'rounded-full px-2 py-0.5 text-[10px] font-bold leading-none tabular-nums',
-                        isActive ? 'bg-brass-400/90 text-neutral-950' : 'bg-stone-100 text-neutral-500',
-                      )}
-                    >
-                      {item.count}
-                    </span>
-                  )}
-                </button>
+                {item.href ? (
+                  <Link
+                    href={item.href}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => setMobileOpen(false)}
+                    className={className}
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => selectItem(item.id)}
+                    className={className}
+                  >
+                    {content}
+                  </button>
+                )}
               </li>
             );
           })}

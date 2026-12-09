@@ -1,17 +1,14 @@
 'use client';
 
-import Image from 'next/image';
-import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Ban,
   CalendarClock,
   CheckCheck,
   Download,
   Hourglass,
-  ImagePlus,
   Landmark,
-  MessageSquareText,
   Package,
   Pencil,
   Plus,
@@ -19,12 +16,10 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
-  SearchX,
   ShoppingBag,
   Tags,
   TicketPercent,
   Trash2,
-  TriangleAlert,
   Truck,
   Undo2,
   UserCheck,
@@ -36,15 +31,7 @@ import {
 import { apiFetch, ApiError, type PaginationMeta } from '@/lib/api';
 import { downloadOrdersCsv } from '@/lib/exportCsv';
 import { cn, formatDateTimeID, formatRupiah } from '@/lib/format';
-import {
-  buildProductPayload,
-  emptyProductForm,
-  emptyVariant,
-  slugifyCategoryName,
-  validateImageFile,
-  validateProductForm,
-  type VariantForm,
-} from '@/lib/productForm';
+import { slugifyCategoryName } from '@/lib/productForm';
 import { buildCouponPayload, formatCouponValue, getCouponStatus } from '@/lib/coupon';
 import {
   canRefund,
@@ -61,9 +48,8 @@ import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
 import { RefundBadge } from '@/components/RefundBadge';
 import { AdminReviewsPanel } from '@/components/AdminReviewsPanel';
-import { AdminSidebar } from '@/components/AdminSidebar';
+import { AdminShell, type AdminSection } from '@/components/AdminShell';
 import ProofImage from '@/components/ProofImage';
-import { ProductImage } from '@/components/ui/ProductImage';
 import {
   Badge,
   Button,
@@ -82,9 +68,12 @@ import {
   Textarea,
   Toast,
 } from '@/components/ui';
-import type { Category, Coupon, LowStockVariant, Order, Product, User, WarEvent } from '@/types/api';
+import type { Category, Coupon, Order, Product, User, WarEvent } from '@/types/api';
 
-type Tab = 'orders' | 'products' | 'categories' | 'war' | 'users' | 'reviews' | 'coupons';
+// Produk punya halaman sendiri (/admin/products); seksi lain tetap tab
+// di panel utama dan bisa dituju lewat /admin?tab=<seksi>.
+type Tab = Exclude<AdminSection, 'products'>;
+const ADMIN_TABS: Tab[] = ['orders', 'categories', 'war', 'users', 'coupons', 'reviews'];
 
 const WAR_STATUS_TONE: Record<WarEvent['status'], 'neutral' | 'info' | 'success' | 'dark'> = {
   draft: 'neutral',
@@ -100,13 +89,33 @@ const WAR_STATUS_LABEL: Record<WarEvent['status'], string> = {
   ended: 'Berakhir',
 };
 
-export default function AdminDashboardPage() {
+function AdminDashboardPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>('orders');
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const [tab, setTab] = useState<Tab>(
+    ADMIN_TABS.includes(requestedTab as Tab) ? (requestedTab as Tab) : 'orders',
+  );
+
+  // Sinkronkan tab dengan URL (tautan sidebar dari halaman produk,
+  // tombol back/forward). Tautan lama ?tab=products diteruskan ke
+  // halaman produk yang sekarang terpisah.
+  useEffect(() => {
+    if (requestedTab === 'products') {
+      router.replace('/admin/products');
+    } else if (ADMIN_TABS.includes(requestedTab as Tab) && requestedTab !== tab) {
+      setTab(requestedTab as Tab);
+    }
+  }, [requestedTab, tab, router]);
+
+  const selectSection = (section: AdminSection) => {
+    if (section === 'products') return;
+    setTab(section);
+    router.replace(`/admin?tab=${section}`, { scroll: false });
+  };
 
   const [orders, setOrders] = useState<Order[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [warEvents, setWarEvents] = useState<WarEvent[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
@@ -117,21 +126,6 @@ export default function AdminDashboardPage() {
   // Opsi varian untuk form war: diambil terpisah (per_page besar) agar
   // dropdown tidak menyusut mengikuti halaman tabel produk.
   const [productOptions, setProductOptions] = useState<Product[]>([]);
-  // Pagination + pencarian daftar produk.
-  const [productPage, setProductPage] = useState(1);
-  const [productPerPage, setProductPerPage] = useState(15);
-  const [productMeta, setProductMeta] = useState<PaginationMeta | null>(null);
-  // Total produk tanpa filter pencarian, untuk badge tab.
-  const [productTotalAll, setProductTotalAll] = useState<number | null>(null);
-  const [productSearchInput, setProductSearchInput] = useState('');
-  const [productSearch, setProductSearch] = useState('');
-  const [productsLoading, setProductsLoading] = useState(false);
-  // Peringatan stok menipis: daftar varian dari endpoint low-stock
-  // beserta ambangnya (untuk badge pada daftar produk). Threshold null
-  // berarti belum/gagal dimuat: badge dan section disembunyikan.
-  const [lowStockItems, setLowStockItems] = useState<LowStockVariant[]>([]);
-  const [lowStockThreshold, setLowStockThreshold] = useState<number | null>(null);
-  const [lowStockTotal, setLowStockTotal] = useState(0);
   // Pagination daftar lain (pesanan, customer, event rilis).
   const [orderPage, setOrderPage] = useState(1);
   const [orderPerPage, setOrderPerPage] = useState(15);
@@ -168,67 +162,6 @@ export default function AdminDashboardPage() {
       setBusy(false);
     }
   };
-
-  const [productForm, setProductForm] = useState(emptyProductForm);
-  const [editingProductId, setEditingProductId] = useState<number | null>(null);
-  // Upload gambar produk: URL manual tetap bisa ditambahkan sebagai alternatif.
-  const [imageUrlInput, setImageUrlInput] = useState('');
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const imageInputRef = useRef<HTMLInputElement>(null);
-
-  const handleImageFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setError(null);
-    setUploadingImage(true);
-    // Satu file gagal tidak boleh menghentikan file berikutnya, dan
-    // gambar yang sudah terunggah tetap tinggal di galeri. Semua
-    // kegagalan dikumpulkan lalu dilaporkan sekali di akhir.
-    const failures: string[] = [];
-    try {
-      for (const file of Array.from(files)) {
-        const fileError = validateImageFile(file);
-        if (fileError) {
-          failures.push(fileError);
-          continue;
-        }
-        try {
-          const formData = new FormData();
-          formData.append('image', file);
-          const res = await apiFetch<{ url: string }>('/admin/products/upload-image', {
-            method: 'POST',
-            body: formData,
-          });
-          setProductForm((prev) => ({ ...prev, images: [...prev.images, res.data.url] }));
-        } catch (err) {
-          failures.push(
-            `"${file.name}": ${err instanceof ApiError ? err.message : 'gagal diunggah.'}`,
-          );
-        }
-      }
-    } finally {
-      setUploadingImage(false);
-      if (imageInputRef.current) imageInputRef.current.value = '';
-    }
-    if (failures.length > 0) {
-      setError(
-        failures.length === 1
-          ? failures[0]
-          : `${failures.length} gambar gagal diunggah: ${failures.join(' ')}`,
-      );
-    }
-  };
-
-  const handleAddImageUrl = () => {
-    const url = imageUrlInput.trim();
-    if (!url) return;
-    setProductForm((prev) => ({ ...prev, images: [...prev.images, url] }));
-    setImageUrlInput('');
-  };
-
-  const removeImage = (idx: number) =>
-    setProductForm((prev) => ({ ...prev, images: prev.images.filter((_, i) => i !== idx) }));
-  // Produk yang menunggu konfirmasi nonaktifkan lewat modal (pengganti window.confirm).
-  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
 
   // Form kategori: slug kosong berarti dibuat otomatis dari nama oleh
   // backend; slugTouched menandai admin mengetik slug sendiri.
@@ -336,41 +269,7 @@ export default function AdminDashboardPage() {
     );
   }, []);
 
-  // Nomor urut permintaan daftar produk: respons lama yang tiba
-  // belakangan (ganti halaman cepat-cepat) tidak boleh menimpa yang baru.
-  const productsRequestRef = useRef(0);
-
-  const loadProducts = useCallback(async (page: number, perPage: number, search: string) => {
-    const requestId = ++productsRequestRef.current;
-    setProductsLoading(true);
-    try {
-      const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
-      if (search) params.set('search', search);
-      const res = await apiFetch<{ data: Product[] }>(`/admin/products?${params.toString()}`);
-      if (productsRequestRef.current !== requestId) return;
-      const items = res.data.data || [];
-      const meta = res.meta.pagination ?? null;
-
-      // Halaman bisa menjadi kosong bila isinya berubah (mis. produk
-      // diedit keluar dari filter pencarian); mundur satu halaman
-      // daripada menampilkan daftar kosong yang membingungkan.
-      if (items.length === 0 && meta && meta.total > 0 && page > 1) {
-        setProductPage(page - 1);
-        return;
-      }
-
-      setProducts(items);
-      setProductMeta(meta);
-      if (!search && meta) setProductTotalAll(meta.total);
-    } catch (err) {
-      if (productsRequestRef.current !== requestId) return;
-      setError(err instanceof ApiError ? err.message : 'Gagal memuat daftar produk.');
-    } finally {
-      if (productsRequestRef.current === requestId) setProductsLoading(false);
-    }
-  }, []);
-
-  // Daftar kategori dipakai tab Kategori dan dropdown form produk,
+  // Daftar kategori dipakai tab Kategori,
   // jadi dimuat terpisah agar bisa disegarkan setelah CRUD kategori.
   const loadCategories = useCallback(async () => {
     const res = await apiFetch<Category[]>('/admin/categories');
@@ -443,47 +342,6 @@ export default function AdminDashboardPage() {
       loadAll();
     }
   }, [user, isLoading, router, loadAll]);
-
-  // Daftar produk dimuat terpisah agar ganti halaman/pencarian tidak
-  // memuat ulang seluruh panel.
-  useEffect(() => {
-    if (!isLoading && user && (user.role === 'admin' || user.role === 'owner')) {
-      loadProducts(productPage, productPerPage, productSearch);
-    }
-  }, [user, isLoading, productPage, productPerPage, productSearch, loadProducts]);
-
-  // Daftar stok menipis dimuat terpisah dengan pola yang sama.
-  // Kegagalan muat tidak menampilkan error global: badge dan section
-  // stok menipis cukup disembunyikan (threshold tetap null).
-  const loadLowStock = useCallback(async () => {
-    try {
-      const res = await apiFetch<{ data: LowStockVariant[] }>('/admin/products/low-stock?per_page=100');
-      const items = res.data.data || [];
-      setLowStockItems(items);
-      setLowStockTotal(res.meta.pagination?.total ?? items.length);
-      setLowStockThreshold(
-        typeof res.meta.low_stock_threshold === 'number' ? res.meta.low_stock_threshold : null,
-      );
-    } catch {
-      setLowStockThreshold(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!isLoading && user && (user.role === 'admin' || user.role === 'owner')) {
-      loadLowStock();
-    }
-  }, [user, isLoading, loadLowStock]);
-
-  // Debounce pencarian: ketikan baru berlaku setelah berhenti ~300ms,
-  // dan selalu kembali ke halaman pertama.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setProductSearch(productSearchInput.trim());
-      setProductPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [productSearchInput]);
 
   // Debounce yang sama untuk pencarian pesanan.
   useEffect(() => {
@@ -632,102 +490,6 @@ export default function AdminDashboardPage() {
     window.open(`/admin/labels?ids=${selectedLabelIds.join(',')}`, '_blank', 'noopener');
   };
 
-  const handleSubmitProduct = (e: React.FormEvent) => {
-    e.preventDefault();
-    const validationError = validateProductForm(productForm, editingProductId !== null);
-    if (validationError) {
-      setError(validationError);
-      return undefined;
-    }
-    return withBusy(async () => {
-    setError(null);
-    setFeedback(null);
-    try {
-      const payload = buildProductPayload(productForm, editingProductId !== null);
-
-      if (editingProductId) {
-        await apiFetch(`/admin/products/${editingProductId}`, {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        });
-        setFeedback('Produk diperbarui.');
-      } else {
-        await apiFetch('/admin/products', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        setFeedback('Produk baru berhasil dibuat.');
-      }
-      setProductForm(emptyProductForm());
-      setEditingProductId(null);
-      await Promise.all([loadProducts(productPage, productPerPage, productSearch), loadProductOptions(), loadLowStock()]);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan produk.');
-    }
-    });
-  };
-
-  const startEditProduct = (p: Product) => {
-    setError(null);
-    setFeedback(null);
-    setEditingProductId(p.id);
-    setProductForm({
-      name: p.name,
-      description: p.description ?? '',
-      category_id: p.category_id ?? p.category?.id ?? null,
-      images:
-        p.images && p.images.length > 0
-          ? p.images.map((img) => img.url)
-          : p.thumbnail_url
-            ? [p.thumbnail_url]
-            : [],
-      is_active: p.is_active,
-      variants: p.variants.map((v) => ({
-        id: v.id,
-        sku: v.sku,
-        name: v.name,
-        price: v.price,
-        weight_gram: v.weight_gram,
-        stock_regular: v.stock_regular,
-        is_active: v.is_active,
-      })),
-    });
-  };
-
-  const cancelEditProduct = () => {
-    setEditingProductId(null);
-    setProductForm(emptyProductForm());
-    setImageUrlInput('');
-  };
-
-  const updateVariant = (idx: number, patch: Partial<VariantForm>) =>
-    setProductForm((prev) => ({
-      ...prev,
-      variants: prev.variants.map((v, i) => (i === idx ? { ...v, ...patch } : v)),
-    }));
-
-  const handleDeleteProduct = (p: Product) => {
-    setProductToDelete(p);
-  };
-
-  const confirmDeleteProduct = () => {
-    const p = productToDelete;
-    if (!p) return;
-    return withBusy(async () => {
-    setError(null);
-    setFeedback(null);
-    try {
-      await apiFetch(`/admin/products/${p.id}`, { method: 'DELETE' });
-      if (editingProductId === p.id) cancelEditProduct();
-      setFeedback(`Produk "${p.name}" dinonaktifkan.`);
-      setProductToDelete(null);
-      await Promise.all([loadProducts(productPage, productPerPage, productSearch), loadProductOptions(), loadLowStock()]);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menonaktifkan produk.');
-    }
-    });
-  };
-
   const startEditCategory = (c: Category) => {
     setError(null);
     setFeedback(null);
@@ -778,9 +540,7 @@ export default function AdminDashboardPage() {
         setFeedback(`Kategori "${name}" dibuat.`);
       }
       cancelEditCategory();
-      // Segarkan daftar kategori (dropdown produk ikut segar) dan
-      // daftar produk (nama kategori di baris produk bisa berubah).
-      await Promise.all([loadCategories(), loadProducts(productPage, productPerPage, productSearch)]);
+      await loadCategories();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menyimpan kategori.');
     }
@@ -1112,22 +872,17 @@ export default function AdminDashboardPage() {
   );
 
   return (
-    <div className="animate-fade-up grid items-start gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
-      <AdminSidebar
-        active={tab}
-        onChange={setTab}
-        items={[
-          { id: 'orders', label: 'Pesanan', count: orderMeta?.total ?? orders.length, icon: ShoppingBag },
-          { id: 'products', label: 'Produk', count: productTotalAll ?? products.length, icon: Package },
-          { id: 'categories', label: 'Kategori', count: categories.length, icon: Tags },
-          { id: 'war', label: 'Rilis', count: warMeta?.total ?? warEvents.length, icon: Zap },
-          { id: 'users', label: 'Customer & COD', count: customerMeta?.total ?? customers.length, icon: Users },
-          { id: 'coupons', label: 'Kupon', count: couponMeta?.total ?? coupons.length, icon: TicketPercent },
-          { id: 'reviews', label: 'Ulasan', icon: MessageSquareText },
-        ]}
-      />
-
-      <div className="min-w-0 space-y-8">
+    <AdminShell
+      active={tab}
+      onSelectSection={selectSection}
+      counts={{
+        orders: orderMeta?.total ?? orders.length,
+        categories: categories.length,
+        war: warMeta?.total ?? warEvents.length,
+        users: customerMeta?.total ?? customers.length,
+        coupons: couponMeta?.total ?? coupons.length,
+      }}
+    >
       <PageHeader
         eyebrow="Operasional"
         title="Panel Admin"
@@ -1467,437 +1222,6 @@ export default function AdminDashboardPage() {
             disabled={busy}
           />
         </Card>
-      )}
-
-      {tab === 'products' && (
-        <div className="grid items-start gap-6 lg:grid-cols-3">
-          <Card className="lg:sticky lg:top-24">
-            <CardHeader
-              eyebrow="Katalog"
-              title={editingProductId ? 'Edit Produk' : 'Tambah Produk Baru'}
-              description="Atur detail produk beserta seluruh variannya."
-              actions={
-                editingProductId ? (
-                  <Button size="sm" variant="secondary" onClick={cancelEditProduct}>
-                    <X className="h-3.5 w-3.5" strokeWidth={2} /> Batal Edit
-                  </Button>
-                ) : undefined
-              }
-            />
-            <form onSubmit={handleSubmitProduct} className="space-y-4 px-5 pb-6 pt-5 sm:px-6">
-              <Field label="Nama Produk *">
-                <Input
-                  required
-                  placeholder="Mis. Hoodie Oversize Washed Black"
-                  value={productForm.name}
-                  onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
-                />
-              </Field>
-              <Field label="Deskripsi *">
-                <Textarea
-                  required
-                  placeholder="Bahan, potongan, dan detail produk..."
-                  value={productForm.description}
-                  onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
-                  rows={3}
-                />
-              </Field>
-              <Field label="Kategori *">
-                <Select
-                  required
-                  aria-label="Kategori produk"
-                  value={productForm.category_id ?? ''}
-                  onChange={(e) =>
-                    setProductForm({ ...productForm, category_id: e.target.value ? Number(e.target.value) : null })
-                  }
-                >
-                  <option value="">Pilih Kategori</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-
-              <Field label="Gambar Produk *" hint="JPG/PNG/WebP, maks 2 MB per gambar. Gambar pertama menjadi gambar utama.">
-                <input
-                  ref={imageInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  className="hidden"
-                  aria-label="Pilih gambar produk"
-                  onChange={(e) => void handleImageFiles(e.target.files)}
-                />
-                <div className="space-y-3">
-                  <Button
-                    variant="secondary"
-                    onClick={() => imageInputRef.current?.click()}
-                    disabled={uploadingImage || busy}
-                  >
-                    <ImagePlus className="h-3.5 w-3.5" strokeWidth={2} />
-                    {uploadingImage ? 'Mengunggah...' : 'Upload Gambar'}
-                  </Button>
-
-                  {productForm.images.length > 0 && (
-                    <div className="grid grid-cols-3 gap-2">
-                      {productForm.images.map((url, idx) => (
-                        <div key={`${url}-${idx}`} className="group relative aspect-square overflow-hidden rounded-xl border border-neutral-200 bg-stone-50">
-                          <Image src={url} alt={`Gambar produk ${idx + 1}`} fill sizes="120px" className="object-cover" />
-                          {idx === 0 && (
-                            <span className="absolute left-1.5 top-1.5 rounded-full bg-neutral-950/85 px-2 py-0.5 text-[10px] font-semibold text-white">
-                              Utama
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            aria-label={`Hapus gambar ${idx + 1}`}
-                            onClick={() => removeImage(idx)}
-                            className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-neutral-950/85 text-white transition-opacity hover:bg-neutral-950"
-                          >
-                            <X className="h-3.5 w-3.5" strokeWidth={2} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex gap-2">
-                    <Input
-                      type="url"
-                      placeholder="atau tempel URL gambar https://..."
-                      value={imageUrlInput}
-                      onChange={(e) => setImageUrlInput(e.target.value)}
-                      className="flex-1"
-                    />
-                    <Button variant="secondary" onClick={handleAddImageUrl} disabled={!imageUrlInput.trim()}>
-                      Tambah URL
-                    </Button>
-                  </div>
-                </div>
-              </Field>
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">Varian Produk</span>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setProductForm({ ...productForm, variants: [...productForm.variants, emptyVariant()] })}
-                  >
-                    <Plus className="h-3.5 w-3.5" strokeWidth={2} /> Tambah Varian
-                  </Button>
-                </div>
-                {productForm.variants.map((v, idx) => (
-                  <div key={v.id ?? `new-${idx}`} className="space-y-3 rounded-2xl border border-neutral-200/90 bg-stone-50/80 p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-neutral-700">
-                        Varian {idx + 1}
-                        {v.id && <span className="ml-1.5 font-normal text-neutral-400">(tersimpan)</span>}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-600">
-                          <input
-                            type="checkbox"
-                            checked={v.is_active}
-                            onChange={(e) => updateVariant(idx, { is_active: e.target.checked })}
-                            className="h-3.5 w-3.5 rounded border-neutral-300 accent-neutral-950"
-                          />
-                          Aktif
-                        </label>
-                        {!v.id && productForm.variants.length > 1 && (
-                          <Button
-                            size="sm"
-                            variant="dangerSoft"
-                            aria-label={`Hapus varian ${idx + 1}`}
-                            onClick={() =>
-                              setProductForm({ ...productForm, variants: productForm.variants.filter((_, i) => i !== idx) })
-                            }
-                            className="px-2.5"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <Field label="SKU Unik *">
-                        <Input
-                          required
-                          placeholder="SKU-001"
-                          value={v.sku}
-                          onChange={(e) => updateVariant(idx, { sku: e.target.value })}
-                          className="px-2.5 py-2 font-mono text-xs"
-                        />
-                      </Field>
-                      <Field label="Nama Varian *">
-                        <Input
-                          required
-                          placeholder="Default"
-                          value={v.name}
-                          onChange={(e) => updateVariant(idx, { name: e.target.value })}
-                          className="px-2.5 py-2 text-xs"
-                        />
-                      </Field>
-                      <Field label="Harga (Rp) *">
-                        <Input
-                          type="number"
-                          min={1000}
-                          required
-                          value={v.price}
-                          onChange={(e) => updateVariant(idx, { price: Number(e.target.value) })}
-                          className="px-2.5 py-2 text-xs tabular-nums"
-                        />
-                      </Field>
-                      <Field label="Berat (gram) *">
-                        <Input
-                          type="number"
-                          min={1}
-                          required
-                          value={v.weight_gram}
-                          onChange={(e) => updateVariant(idx, { weight_gram: Number(e.target.value) })}
-                          className="px-2.5 py-2 text-xs tabular-nums"
-                        />
-                      </Field>
-                      <Field label="Stok Reguler *">
-                        <Input
-                          type="number"
-                          min={0}
-                          required
-                          value={v.stock_regular}
-                          onChange={(e) => updateVariant(idx, { stock_regular: Number(e.target.value) })}
-                          className="px-2.5 py-2 text-xs tabular-nums"
-                        />
-                      </Field>
-                    </div>
-                  </div>
-                ))}
-                {editingProductId && (
-                  <p className="text-[11px] leading-relaxed text-neutral-400">
-                    Varian yang sudah tersimpan tidak bisa dihapus dari sini — nonaktifkan lewat centang "Aktif" agar
-                    tidak tampil di katalog.
-                  </p>
-                )}
-              </div>
-
-              <Switch
-                checked={productForm.is_active}
-                onChange={(checked) => setProductForm({ ...productForm, is_active: checked })}
-                label="Produk aktif"
-                description="Produk nonaktif tidak tampil di katalog pembeli."
-              />
-              <Button type="submit" disabled={busy} className="w-full">
-                {editingProductId ? (
-                  <Pencil className="h-4 w-4" strokeWidth={2} />
-                ) : (
-                  <Plus className="h-4 w-4" strokeWidth={2} />
-                )}
-                {busy ? 'Menyimpan...' : editingProductId ? 'Simpan Perubahan' : 'Simpan Produk'}
-              </Button>
-            </form>
-          </Card>
-
-          <div className="space-y-6 lg:col-span-2">
-            {lowStockThreshold !== null && (
-              <Card>
-                <CardHeader
-                  eyebrow="Inventaris"
-                  title="Stok Menipis"
-                  description={`Varian aktif dengan stok reguler ${lowStockThreshold} atau kurang. Klik Restock untuk mengubah stok lewat form edit produk.`}
-                  actions={
-                    lowStockTotal > 0 ? (
-                      <Badge tone="warning">{lowStockTotal} varian</Badge>
-                    ) : undefined
-                  }
-                />
-                <div className="mt-5 border-t border-neutral-100">
-                  {lowStockItems.length === 0 ? (
-                    <EmptyState
-                      icon={Package}
-                      title="Tidak ada stok menipis"
-                      description={`Semua varian aktif berada di atas ambang ${lowStockThreshold}.`}
-                      className="py-8"
-                    />
-                  ) : (
-                    <div className="divide-y divide-neutral-100">
-                      {lowStockItems.map((item) => {
-                        const target = item.product
-                          ? productOptions.find((p) => p.id === item.product?.id)
-                          : undefined;
-                        return (
-                          <div
-                            key={item.id}
-                            className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6"
-                          >
-                            <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-neutral-600">
-                              <TriangleAlert className="h-4 w-4 shrink-0 text-amber-600" strokeWidth={2} aria-hidden="true" />
-                              <span className="font-medium text-neutral-950">{item.product?.name ?? 'Produk'}</span>
-                              <span className="text-neutral-300">—</span>
-                              {item.name}
-                              <span className="font-mono text-xs text-neutral-400">{item.sku}</span>
-                            </span>
-                            <span className="flex items-center gap-3">
-                              <span className="text-sm font-semibold tabular-nums text-amber-700">
-                                Stok {item.stock_regular}
-                              </span>
-                              {target && (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    startEditProduct(target);
-                                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                                  }}
-                                >
-                                  <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Restock
-                                </Button>
-                              )}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {lowStockTotal > lowStockItems.length && (
-                    <p className="border-t border-neutral-100 px-5 py-3 text-xs text-neutral-500 sm:px-6">
-                      Menampilkan {lowStockItems.length} dari {lowStockTotal} varian menipis.
-                    </p>
-                  )}
-                </div>
-              </Card>
-            )}
-
-            <Card>
-              <CardHeader
-                eyebrow="Inventaris"
-                title="Daftar Produk"
-                description={`${productTotalAll ?? productMeta?.total ?? products.length} produk terdaftar di katalog.`}
-              />
-            <div className="px-5 pt-5 sm:px-6">
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
-                  strokeWidth={2}
-                />
-                <Input
-                  value={productSearchInput}
-                  onChange={(e) => setProductSearchInput(e.target.value)}
-                  placeholder="Cari nama produk, SKU, atau kategori…"
-                  className="pl-10 pr-10"
-                  aria-label="Cari produk"
-                />
-                {productSearchInput && (
-                  <button
-                    type="button"
-                    onClick={() => setProductSearchInput('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 transition-colors hover:text-neutral-950"
-                    aria-label="Bersihkan pencarian"
-                  >
-                    <X className="h-4 w-4" strokeWidth={2} />
-                  </button>
-                )}
-              </div>
-            </div>
-            <div
-              className={cn(
-                'mt-5 border-t border-neutral-100 transition-opacity duration-150',
-                productsLoading && 'pointer-events-none opacity-50',
-              )}
-            >
-              <div className="hidden grid-cols-[1fr_auto] gap-4 px-5 py-3 sm:grid sm:px-6" aria-hidden="true">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Produk & Varian</span>
-                <span className="text-right text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Harga • Stok</span>
-              </div>
-              <div className="divide-y divide-neutral-100">
-                {products.length === 0 &&
-                  !productsLoading &&
-                  (productSearch ? (
-                    <EmptyState
-                      icon={SearchX}
-                      title={`Tidak ada produk yang cocok dengan "${productSearch}"`}
-                      description="Coba kata kunci lain, atau bersihkan pencarian untuk melihat semua produk."
-                      action={
-                        <Button size="sm" variant="secondary" onClick={() => setProductSearchInput('')}>
-                          Bersihkan pencarian
-                        </Button>
-                      }
-                    />
-                  ) : (
-                    <EmptyState
-                      icon={Package}
-                      title="Belum ada produk"
-                      description="Tambahkan produk pertama lewat formulir di samping untuk mulai mengisi katalog."
-                    />
-                  ))}
-                {products.map((p) => (
-                  <div key={p.id} className="px-5 py-5 transition-colors duration-150 hover:bg-stone-50/70 sm:px-6">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-                        <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-stone-50 text-neutral-300">
-                          <ProductImage src={p.thumbnail_url} alt={p.name} sizes="48px" iconClassName="h-5 w-5" />
-                        </span>
-                        <span className="min-w-0 font-display text-[15px] font-semibold tracking-tight text-neutral-950">{p.name}</span>
-                        {p.category && <Badge tone="neutral">{p.category.name}</Badge>}
-                        {!p.is_active && <Badge tone="warning">Nonaktif</Badge>}
-                        {p.images && p.images.length > 1 && <Badge tone="neutral">{p.images.length} gambar</Badge>}
-                      </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                        <Button size="sm" variant="secondary" onClick={() => startEditProduct(p)} disabled={busy}>
-                          <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Edit
-                        </Button>
-                        {p.is_active && (
-                          <Button size="sm" variant="dangerSoft" onClick={() => handleDeleteProduct(p)} disabled={busy}>
-                            <Trash2 className="h-3.5 w-3.5" strokeWidth={2} /> Nonaktifkan
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="mt-3 space-y-1.5">
-                      {p.variants.map((v) => (
-                        <div
-                          key={v.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-100 bg-stone-50/80 px-3.5 py-2.5 text-xs"
-                        >
-                          <span className="flex flex-wrap items-center gap-1.5 text-neutral-600">
-                            <span className="font-mono font-medium text-neutral-800">{v.sku}</span>
-                            <span className="text-neutral-300">/</span>
-                            {v.name}
-                            {!v.is_active && <Badge tone="warning">Varian Nonaktif</Badge>}
-                            {p.is_active &&
-                              v.is_active &&
-                              lowStockThreshold !== null &&
-                              v.stock_regular <= lowStockThreshold && (
-                                <Badge tone="warning">Stok menipis</Badge>
-                              )}
-                          </span>
-                          <span className="font-semibold tabular-nums text-neutral-950">
-                            {formatRupiah(v.price)}
-                            <span className="ml-2 font-normal text-neutral-500">
-                              Stok {v.stock_regular} • {v.weight_gram} g
-                            </span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <Pagination
-              meta={productMeta}
-              onPageChange={setProductPage}
-              onPerPageChange={(n) => {
-                setProductPerPage(n);
-                setProductPage(1);
-              }}
-              itemLabel="produk"
-              disabled={productsLoading || busy}
-            />
-            </Card>
-          </div>
-        </div>
       )}
 
       {tab === 'categories' && (
@@ -2678,16 +2002,6 @@ export default function AdminDashboardPage() {
       {tab === 'reviews' && <AdminReviewsPanel />}
 
       <ConfirmModal
-        open={productToDelete !== null}
-        title="Nonaktifkan produk?"
-        description={`Produk "${productToDelete?.name ?? ''}" akan dinonaktifkan dan tidak tampil lagi di katalog pembeli. Data produk, varian, dan riwayat pesanan tetap tersimpan, dan produk bisa diaktifkan kembali lewat Edit.`}
-        confirmLabel="Nonaktifkan Produk"
-        busy={busy}
-        onConfirm={confirmDeleteProduct}
-        onClose={() => setProductToDelete(null)}
-      />
-
-      <ConfirmModal
         open={categoryToDelete !== null}
         title="Hapus kategori?"
         description={`Kategori "${categoryToDelete?.name ?? ''}" akan dihapus permanen. Bila masih dipakai produk aktif, penghapusan akan ditolak — pindahkan atau nonaktifkan produknya terlebih dahulu.`}
@@ -2906,7 +2220,14 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
-      </div>
-    </div>
+    </AdminShell>
+  );
+}
+
+export default function AdminPage() {
+  return (
+    <Suspense fallback={<DashboardSkeleton />}>
+      <AdminDashboardPage />
+    </Suspense>
   );
 }

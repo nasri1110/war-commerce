@@ -28,6 +28,19 @@ describe('AdminSidebar', () => {
     expect(onChange).toHaveBeenCalledWith('coupons');
   });
 
+  it('merender menu ber-href sebagai tautan halaman', () => {
+    render(
+      <AdminSidebar
+        items={[{ id: 'products', label: 'Produk', count: 8, icon: Package, href: '/admin/products' }]}
+        active="products"
+      />,
+    );
+
+    const link = screen.getByRole('link', { name: /Produk/ });
+    expect(link).toHaveAttribute('href', '/admin/products');
+    expect(link).toHaveAttribute('aria-current', 'page');
+  });
+
   it('membuka dan menutup daftar menu pada tampilan mobile', () => {
     render(<AdminSidebar items={[...ITEMS]} active="orders" onChange={() => {}} />);
 
