@@ -11,6 +11,7 @@ import {
   Hourglass,
   ImagePlus,
   Landmark,
+  MessageSquareText,
   Package,
   Pencil,
   Plus,
@@ -60,6 +61,7 @@ import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/StatusBadge';
 import { RefundBadge } from '@/components/RefundBadge';
 import { AdminReviewsPanel } from '@/components/AdminReviewsPanel';
+import { AdminSidebar } from '@/components/AdminSidebar';
 import ProofImage from '@/components/ProofImage';
 import { ProductImage } from '@/components/ui/ProductImage';
 import {
@@ -77,7 +79,6 @@ import {
   ProgressBar,
   Select,
   Switch,
-  Tabs,
   Textarea,
   Toast,
 } from '@/components/ui';
@@ -1111,27 +1112,27 @@ export default function AdminDashboardPage() {
   );
 
   return (
-    <div className="animate-fade-up space-y-8">
+    <div className="animate-fade-up grid items-start gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
+      <AdminSidebar
+        active={tab}
+        onChange={setTab}
+        items={[
+          { id: 'orders', label: 'Pesanan', count: orderMeta?.total ?? orders.length, icon: ShoppingBag },
+          { id: 'products', label: 'Produk', count: productTotalAll ?? products.length, icon: Package },
+          { id: 'categories', label: 'Kategori', count: categories.length, icon: Tags },
+          { id: 'war', label: 'Rilis', count: warMeta?.total ?? warEvents.length, icon: Zap },
+          { id: 'users', label: 'Customer & COD', count: customerMeta?.total ?? customers.length, icon: Users },
+          { id: 'coupons', label: 'Kupon', count: couponMeta?.total ?? coupons.length, icon: TicketPercent },
+          { id: 'reviews', label: 'Ulasan', icon: MessageSquareText },
+        ]}
+      />
+
+      <div className="min-w-0 space-y-8">
       <PageHeader
         eyebrow="Operasional"
         title="Panel Admin"
         description="Kelola pesanan, katalog produk, jadwal rilis terbatas, dan akses COD pelanggan."
-      >
-        <Tabs
-          ariaLabel="Bagian panel admin"
-          active={tab}
-          onChange={setTab}
-          items={[
-            { id: 'orders', label: 'Pesanan', count: orderMeta?.total ?? orders.length },
-            { id: 'products', label: 'Produk', count: productTotalAll ?? products.length },
-            { id: 'categories', label: 'Kategori', count: categories.length },
-            { id: 'war', label: 'Rilis', count: warMeta?.total ?? warEvents.length },
-            { id: 'users', label: 'Customer & COD', count: customerMeta?.total ?? customers.length },
-            { id: 'coupons', label: 'Kupon', count: couponMeta?.total ?? coupons.length },
-            { id: 'reviews', label: 'Ulasan' },
-          ]}
-        />
-      </PageHeader>
+      />
 
       <Toast
         feedback={feedback}
@@ -2905,6 +2906,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
