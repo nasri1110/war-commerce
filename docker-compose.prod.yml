@@ -85,13 +85,12 @@ services:
       - wardrop-prod
 
   nginx:
-    image: nginx:1.27-alpine
+    build:
+      context: ./docker/nginx
     restart: always
     ports:
       - "8000:80"
     volumes:
-      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./backend/public:/var/www/public:ro
       - wardrop-storage:/var/www/public/storage:ro
     depends_on:

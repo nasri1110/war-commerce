@@ -15,12 +15,11 @@ docker compose up -d --build
 # tidak membuat container ter-recreate otomatis, jadi paksa recreate
 # agar dev server membaca konfigurasi terbaru.
 docker compose up -d --force-recreate frontend
-# Backend yang ter-recreate dapat IP baru, jadi nginx harus dibuat ulang
-# agar upstream FastCGI tidak menunjuk IP lama (penyebab 502 di semua
-# endpoint API). Recreate, bukan restart: di Docker Desktop/WSL, restart
-# memakai ulang bind mount lama yang sumbernya bisa hilang setelah
-# git pull mengganti file config (error "no such file or directory"
-# saat mount /etc/nginx/conf.d/default.conf).
+# Backend yang ter-recreate dapat IP baru, jadi nginx dibuat ulang agar
+# upstream FastCGI tidak menunjuk IP lama (penyebab 502 di semua endpoint
+# API). Config nginx sendiri sudah dibakar ke image (docker/nginx/
+# Dockerfile), bukan bind mount file tunggal yang di Docker Desktop/WSL
+# bisa basi setelah git pull mengganti file config.
 docker compose up -d --force-recreate nginx
 
 echo "==> [3/6] migrate"
