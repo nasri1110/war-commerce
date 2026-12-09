@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  LayoutDashboard,
   MessageSquareText,
   Package,
   ShoppingBag,
@@ -15,6 +16,7 @@ import { apiFetch } from '@/lib/api';
 import { AdminSidebar, type AdminSidebarItem } from '@/components/AdminSidebar';
 
 export type AdminSection =
+  | 'dashboard'
   | 'orders'
   | 'products'
   | 'categories'
@@ -44,9 +46,8 @@ const COUNT_ENDPOINTS: Partial<Record<AdminSection, string>> = {
 /**
  * Kerangka bersama semua halaman admin: sidebar di kiri, konten di kanan.
  *
- * Produk, kategori, dan kupon adalah halaman tersendiri
- * (/admin/products, /admin/categories, /admin/coupons), seksi lain
- * masih berupa tab di panel utama
+ * Dashboard adalah halaman awal (/admin); produk, kategori, dan kupon
+ * halaman tersendiri, seksi lain masih berupa tab di panel utama
  * (/admin?tab=...). Badge jumlah diambil dari
  * halaman pemanggil bila sudah diketahui; sisanya dimuat ringan di sini
  * agar sidebar konsisten di halaman mana pun.
@@ -108,6 +109,7 @@ export function AdminShell({ active, counts, onSelectSection, children }: AdminS
 
   // Seksi yang sudah punya halaman sendiri; sisanya tab panel utama.
   const pageHrefs: Partial<Record<AdminSection, string>> = {
+    dashboard: '/admin',
     products: '/admin/products',
     categories: '/admin/categories',
     coupons: '/admin/coupons',
@@ -133,6 +135,7 @@ export function AdminShell({ active, counts, onSelectSection, children }: AdminS
         active={active}
         onChange={onSelectSection}
         items={[
+          sectionItem('dashboard', 'Dashboard', LayoutDashboard),
           sectionItem('orders', 'Pesanan', ShoppingBag),
           sectionItem('products', 'Produk', Package),
           sectionItem('categories', 'Kategori', Tags),

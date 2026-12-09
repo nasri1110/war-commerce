@@ -45,6 +45,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { RefundBadge } from '@/components/RefundBadge';
 import { AdminReviewsPanel } from '@/components/AdminReviewsPanel';
 import { AdminShell, type AdminSection } from '@/components/AdminShell';
+import { AdminDashboard } from '@/components/AdminDashboard';
 import ProofImage from '@/components/ProofImage';
 import {
   Badge,
@@ -65,10 +66,10 @@ import {
 } from '@/components/ui';
 import type { Order, Product, User, WarEvent } from '@/types/api';
 
-// Produk, kategori, dan kupon punya halaman sendiri (/admin/products,
-// /admin/categories, /admin/coupons); seksi lain tetap tab di panel
-// utama dan bisa dituju lewat /admin?tab=<seksi>.
-type Tab = Exclude<AdminSection, 'products' | 'categories' | 'coupons'>;
+// Tanpa ?tab=, /admin adalah dashboard ringkasan. Produk, kategori,
+// dan kupon punya halaman sendiri; seksi lain tetap tab di panel utama
+// dan bisa dituju lewat /admin?tab=<seksi>.
+type Tab = Exclude<AdminSection, 'dashboard' | 'products' | 'categories' | 'coupons'>;
 const ADMIN_TABS: Tab[] = ['orders', 'war', 'users', 'reviews'];
 
 const WAR_STATUS_TONE: Record<WarEvent['status'], 'neutral' | 'info' | 'success' | 'dark'> = {
@@ -90,6 +91,7 @@ function AdminDashboardPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
+  const isDashboard = !requestedTab;
   const [tab, setTab] = useState<Tab>(
     ADMIN_TABS.includes(requestedTab as Tab) ? (requestedTab as Tab) : 'orders',
   );
@@ -110,7 +112,7 @@ function AdminDashboardPage() {
   }, [requestedTab, tab, router]);
 
   const selectSection = (section: AdminSection) => {
-    if (section === 'products' || section === 'categories' || section === 'coupons') return;
+    if (section === 'dashboard' || section === 'products' || section === 'categories' || section === 'coupons') return;
     setTab(section);
     router.replace(`/admin?tab=${section}`, { scroll: false });
   };
@@ -275,9 +277,10 @@ function AdminDashboardPage() {
         router.push('/');
         return;
       }
-      loadAll();
+      // Dashboard memuat ringkasannya sendiri lewat /admin/dashboard.
+      if (!isDashboard) loadAll();
     }
-  }, [user, isLoading, router, loadAll]);
+  }, [user, isLoading, router, loadAll, isDashboard]);
 
   // Debounce yang sama untuk pencarian pesanan.
   useEffect(() => {
@@ -616,6 +619,8 @@ function AdminDashboardPage() {
     });
 
   if (isLoading || !user) return <DashboardSkeleton />;
+
+  if (isDashboard) return <AdminDashboard />;
 
   const allVariants = productOptions.flatMap((p) =>
     p.variants.map((v) => ({ id: v.id, label: `${p.name} — ${v.name} (${v.sku})` })),

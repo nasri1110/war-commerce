@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
 use App\Http\Controllers\Api\V1\Admin\CouponController as AdminCouponController;
+use App\Http\Controllers\Api\V1\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
@@ -131,6 +132,7 @@ Route::middleware(['auth:sanctum', 'token.access', 'verified.active'])->group(fu
 
     // Admin & Owner Operations
     Route::prefix('admin')->middleware('role:admin,owner')->group(function (): void {
+        Route::get('/dashboard', [AdminDashboardController::class, 'index']);
         Route::get('/categories', [AdminCategoryController::class, 'index']);
         Route::get('/categories/{id}', [AdminCategoryController::class, 'show']);
         Route::post('/categories', [AdminCategoryController::class, 'store']);
